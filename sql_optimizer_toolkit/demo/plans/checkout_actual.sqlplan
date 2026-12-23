@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.1000.6">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementCompId="1" StatementEstRows="1" StatementId="1" StatementOptmLevel="FULL" StatementSubTreeCost="18.7" StatementText="SELECT c.CheckoutId, c.Total FROM Sales.Checkout AS c WHERE c.OrderId = @orderId" StatementType="SELECT" QueryHash="0x1A2B3C4D5E6F" QueryPlanHash="0x7A8B9C0D1E2F" RetrievedFromCache="true">
+          <QueryPlan CachedPlanSize="32" CompileTime="6" CompileCPU="6" CompileMemory="128" DegreeOfParallelism="1" MemoryGrant="2048">
+            <ParameterList>
+              <ColumnReference Column="@orderId" ParameterDataType="int" ParameterCompiledValue="12345" />
+            </ParameterList>
+            <RelOp AvgRowSize="64" EstimateCPU="0.2" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="1" LogicalOp="Inner Join" NodeId="0" Parallel="false" PhysicalOp="Nested Loops" EstimatedTotalSubtreeCost="18.7" ActualRows="25000" ActualExecutions="1">
+              <NestedLoops Optimized="false" />
+              <RelOp AvgRowSize="32" EstimateCPU="0.1" EstimateIO="0.1" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="1" LogicalOp="Index Seek" NodeId="1" Parallel="false" PhysicalOp="Index Seek" EstimatedTotalSubtreeCost="0.1" ActualRows="25000" ActualExecutions="1">
+                <IndexScan Ordered="true" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                  <DefinedValues />
+                  <Object Database="[SalesDB]" Schema="[Sales]" Table="[Checkout]" Index="[IX_Checkout_OrderId]" Alias="[c]" />
+                  <SeekPredicates>
+                    <SeekPredicateNew>
+                      <SeekKeys>
+                        <Prefix ScanType="EQ">
+                          <RangeColumns>
+                            <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Checkout]" Alias="[c]" Column="OrderId" />
+                          </RangeColumns>
+                          <RangeExpressions>
+                            <ScalarOperator ScalarString="[@orderId]">
+                              <Identifier>
+                                <ColumnReference Column="@orderId" ParameterDataType="int" ParameterCompiledValue="12345" />
+                              </Identifier>
+                            </ScalarOperator>
+                          </RangeExpressions>
+                        </Prefix>
+                      </SeekKeys>
+                    </SeekPredicateNew>
+                  </SeekPredicates>
+                </IndexScan>
+              </RelOp>
+              <RelOp AvgRowSize="64" EstimateCPU="0.5" EstimateIO="18.0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="1" LogicalOp="Key Lookup" NodeId="2" Parallel="false" PhysicalOp="Key Lookup" EstimatedTotalSubtreeCost="18.5" ActualRows="25000" ActualExecutions="25000">
+                <IndexScan Ordered="true" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                  <DefinedValues />
+                  <Object Database="[SalesDB]" Schema="[Sales]" Table="[Checkout]" Index="[PK_Checkout]" Alias="[c]" />
+                </IndexScan>
+              </RelOp>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.1000.6">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementCompId="1" StatementEstRows="120000" StatementId="1" StatementOptmLevel="FULL" StatementOptmEarlyAbortReason="TimeOut" StatementSubTreeCost="42.5" StatementText="SELECT o.OrderId, o.TotalDue FROM Sales.Orders AS o WHERE o.CustomerEmail = @email ORDER BY o.OrderDate DESC" StatementType="SELECT" QueryHash="0x8A1B2C3D4E5F" QueryPlanHash="0x4C2D3E4F5A6B" RetrievedFromCache="true">
+          <QueryPlan CachedPlanSize="64" CompileTime="12" CompileCPU="12" CompileMemory="256" DegreeOfParallelism="4" MemoryGrant="102400">
+            <MemoryGrantInfo SerialRequiredMemory="1024" SerialDesiredMemory="102400" GrantedMemory="204800" MaxUsedMemory="98304" />
+            <ParameterList>
+              <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
+            </ParameterList>
+            <MissingIndexes>
+              <MissingIndexGroup Impact="68.42">
+                <MissingIndex Database="[SalesDB]" Schema="[Sales]" Table="[Orders]">
+                  <ColumnGroup Usage="EQUALITY">
+                    <Column Name="[CustomerEmail]" ColumnId="5" />
+                  </ColumnGroup>
+                  <ColumnGroup Usage="INEQUALITY">
+                    <Column Name="[OrderDate]" ColumnId="7" />
+                  </ColumnGroup>
+                  <ColumnGroup Usage="INCLUDE">
+                    <Column Name="[CustomerId]" ColumnId="1" />
+                    <Column Name="[TotalDue]" ColumnId="9" />
+                  </ColumnGroup>
+                </MissingIndex>
+              </MissingIndexGroup>
+            </MissingIndexes>
+            <RelOp AvgRowSize="120" EstimateCPU="2.5" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120000" LogicalOp="Sort" NodeId="0" Parallel="true" PhysicalOp="Sort" EstimatedTotalSubtreeCost="42.5" ActualRows="120000" ActualExecutions="1">
+              <OutputList>
+                <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="OrderId" />
+                <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="TotalDue" />
+              </OutputList>
+              <Warnings>
+                <SpillToTempDb SpilledRows="120000" SpilledBytes="10485760" SpilledCompares="0" />
+                <SortSpillDetails GrantedMemoryKb="102400" UsedMemoryKb="98304" WritesToTempDb="1" />
+                <MemoryGrantWarning GrantWarningKind="ExcessiveGrant" RequestedMemory="102400" GrantedMemory="204800" MaxUsedMemory="98304" />
+              </Warnings>
+              <Sort Distinct="false">
+                <OrderBy>
+                  <OrderByColumn Ascending="false">
+                    <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="OrderDate" />
+                  </OrderByColumn>
+                </OrderBy>
+              </Sort>
+              <RelOp AvgRowSize="120" EstimateCPU="1.5" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120000" LogicalOp="Inner Join" NodeId="1" Parallel="true" PhysicalOp="Hash Match" EstimatedTotalSubtreeCost="40.0" ActualRows="120000" ActualExecutions="1">
+                <Hash>
+                  <DefinedValues />
+                  <HashKeysBuild>
+                    <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="OrderId" />
+                  </HashKeysBuild>
+                  <HashKeysProbe>
+                    <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[OrderLines]" Alias="[l]" Column="OrderId" />
+                  </HashKeysProbe>
+                </Hash>
+                <RelOp AvgRowSize="100" EstimateCPU="3.0" EstimateIO="27.0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="500000" LogicalOp="Clustered Index Scan" NodeId="2" Parallel="true" PhysicalOp="Clustered Index Scan" EstimatedTotalSubtreeCost="30.0" ActualRows="5000" ActualExecutions="1">
+                  <IndexScan Ordered="false" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                    <DefinedValues />
+                    <Object Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Index="[PK_Orders]" Alias="[o]" />
+                    <Predicate>
+                      <ScalarOperator ScalarString="CONVERT_IMPLICIT(nvarchar(255),[SalesDB].[Sales].[Orders].[CustomerEmail] as [o].[CustomerEmail],0)=[@email]">
+                        <Compare CompareOp="EQ">
+                          <ScalarOperator>
+                            <Identifier>
+                              <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="CustomerEmail" />
+                            </Identifier>
+                          </ScalarOperator>
+                          <ScalarOperator>
+                            <Identifier>
+                              <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
+                            </Identifier>
+                          </ScalarOperator>
+                        </Compare>
+                      </ScalarOperator>
+                    </Predicate>
+                  </IndexScan>
+                  <Warnings>
+                    <PlanAffectingConvert ConvertIssue="Seek Plan" Expression="CONVERT_IMPLICIT(nvarchar(255),[SalesDB].[Sales].[Orders].[CustomerEmail] as [o].[CustomerEmail],0)=[@email]" />
+                  </Warnings>
+                </RelOp>
+                <RelOp AvgRowSize="40" EstimateCPU="0.8" EstimateIO="7.2" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120000" LogicalOp="Index Scan" NodeId="3" Parallel="true" PhysicalOp="Index Scan" EstimatedTotalSubtreeCost="8.0" ActualRows="120000" ActualExecutions="1">
+                  <IndexScan Ordered="false" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                    <DefinedValues />
+                    <Object Database="[SalesDB]" Schema="[Sales]" Table="[OrderLines]" Index="[IX_OrderLines_OrderId]" Alias="[l]" />
+                  </IndexScan>
+                </RelOp>
+              </RelOp>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>
