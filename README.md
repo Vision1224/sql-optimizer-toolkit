@@ -1,2 +1,153 @@
-# sql-optimizer-toolkit
-SQL Server query optimization and performance analysis tools
+# SQL Optimizer Toolkit
+
+Static SQL Server execution-plan analysis for support engineers and release reviews.
+
+`sqlopt` reads ShowPlan XML, explains cost hotspots, flags risky operators and warnings, proposes missing-index DDL, and compares a candidate plan with a baseline. It never connects to a database and never executes SQL.
+
+**Release candidate:** `0.1.0rc1` · Python 3.11+ · no runtime dependencies.
+
+## 60-second demo
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -e ".[test]"
+
+sqlopt demo
+```
+
+The demo analyzes a synthetic baseline plan, analyzes an optimized candidate, and prints a verdict:
+
+```text
+Baseline:  orders_baseline.sqlplan  cost=42.500000
+Candidate: orders_optimized.sqlplan  cost=3.200000
+Verdict: IMPROVED (-92.47%)
+Demo verified: True   Deterministic: True
+```
+
+Run `sqlopt demo --format markdown` for a portfolio-ready report.
+
+## Why it exists
+
+Execution plans are where SQL Server performance work becomes concrete, but the XML is hard to review in a pull request or an incident channel. This toolkit turns a `.sqlplan` file into a short, deterministic report that a support engineer, DBA, or reviewer can act on:
+
+- what the optimizer estimated and what actually happened;
+- which operator dominates the cost;
+- which warnings need attention before a release;
+- which index the optimizer asked for, with ready-to-review DDL;
+- whether a candidate plan improved or regressed against a baseline.
+
+It is intentionally static and offline: no connection strings, no credentials, no SQL execution.
+
+## What it finds
+
+| Finding | Severity | Signal |
+| --- | --- | --- |
+| `no-join-predicate` | critical | Plan contains `NoJoinPredicate` (likely accidental cross join). |
+| `missing-index` | high / medium / low | `MissingIndexes` impact and columns; emits `CREATE NONCLUSTERED INDEX` DDL. |
+| `table-scan-large` | high | Scan estimates at least `--large-scan-rows` rows (default 10,000). |
+| `tempdb-spill` | high | `SpillToTempDb`, `SortSpillDetails`, or `HashSpillDetails`. |
+| `implicit-conversion` | high | `PlanAffectingConvert` or `CONVERT_IMPLICIT` in a predicate. |
+| `memory-grant-warning` | high | `MemoryGrantWarning`. |
+| `key-lookup-hot` | medium | Key/RID lookup observes at least `--key-lookup-rows` rows (default 1,000). |
+| `cardinality-mismatch` | medium | Leaf operator estimate is off by at least `--cardinality-factor` (default 10x). |
+| `scalar-udf` | medium | `User Defined Function` operator. |
+| `unmatched-index` | medium | `UnmatchedIndexes` warning. |
+| `optimizer-timeout` | medium | `StatementOptmEarlyAbortReason=TimeOut`. |
+| `parameterized-plan` | info | Plan was compiled with parameter values; validate with representative values. |
+| `cost-hotspot` | info | Operator dominates statement estimated cost. |
+| `plan-warning` | low | Unrecognized warning, preserved rather than dropped. |
+
+## Commands
+
+```bash
+# Analyze one plan as text, JSON, or Markdown
+sqlopt analyze plan.sqlplan
+sqlopt analyze plan.sqlplan --format json
+sqlopt analyze plan.sqlplan --format markdown --output report.md
+
+# Gate a CI job on severity
+sqlopt analyze plan.sqlplan --fail-on high      # exit 3 when a high/critical finding exists
+
+# Compare a candidate with a baseline
+sqlopt compare before.sqlplan after.sqlplan
+sqlopt compare before.sqlplan after.sqlplan --fail-on-regression   # exit 4 on regression
+
+# Reproducible synthetic demonstration
+sqlopt demo
+sqlopt demo --format json
+```
+
+Exit codes:
+
+| Code | Meaning |
+| ---: | --- |
+| `0` | Success; no gate failed. |
+| `1` | Operational error, parse error, or invalid configuration. |
+| `2` | Command-line usage error. |
+| `3` | `--fail-on` severity threshold met. |
+| `4` | `--fail-on-regression` and the candidate regressed. |
+
+## Report formats
+
+- **Text** — incident-channel friendly, with findings, top operators, and DDL.
+- **JSON** — stable `sqlopt.report/v1` schema, sorted keys, fixed precision.
+- **Markdown** — tables and SQL fences for a PR, wiki, or portfolio page.
+
+The comparison report uses `sqlopt.comparison/v1`. The demo manifest uses `sqlopt.demo/v1` and includes a SHA-256 over the canonical baseline/candidate/comparison payload.
+
+## Safety and bounded resources
+
+- No database connection, no SQL execution, no network access.
+- DTD and ENTITY declarations are rejected before parsing; external entities are never resolved.
+- Plan size, XML element count, XML depth, statement count, operator count, text length, finding count, and displayed operators are all bounded.
+- Unknown warnings are retained as low-severity findings instead of being silently dropped.
+- Output ordering and float formatting are deterministic; the demo rebuilds its own reports and compares the SHA-256.
+
+Default ceilings: 20 MiB file, 200,000 XML elements, depth 256, 20,000 operators, 1,000 statements, 4,000 characters of statement text, 200 findings, 10 displayed operators.
+
+## Install
+
+```bash
+pip install .
+sqlopt --version
+```
+
+For development:
+
+```bash
+pip install -e ".[test]"
+python -m pytest
+```
+
+The installed-CLI tests build the package into a temporary virtual environment and exercise the `sqlopt` console script from an unrelated working directory. If the environment has no build tooling, those tests skip rather than testing the source tree by accident.
+
+## Project layout
+
+```text
+sql_optimizer_toolkit/
+  xmlsafe.py       bounded, DTD-free XML loading
+  parser.py        ShowPlan -> immutable facts
+  rules.py         deterministic findings and thresholds
+  report.py        text / JSON / Markdown renderers
+  compare.py       baseline-to-candidate comparison
+  demo/            bundled synthetic plans and demo builder
+tests/             89 focused regression tests
+docs/              rule catalog, demo walkthrough, EES evidence
+```
+
+## Limitations
+
+- Static estimate analysis only. The tool does not execute SQL, connect to SQL Server, create indexes, or validate query semantics.
+- ShowPlan XML only. Query Store DMVs, Extended Events, and live plan caches are out of scope.
+- Missing-index DDL is a starting point. Review write cost, existing indexes, filtered predicates, and included columns before deploying it.
+- Cardinality checks need actual rows (`ActualRows` or `RunTimeInformation`). Estimated-only plans skip them.
+- Cardinality mismatch and parameter sensitivity are heuristics, not proof of parameter sniffing.
+- Unknown or vendor-specific warnings become low-severity `plan-warning` findings.
+- Very large plans are truncated by the configured ceilings; this is not a full graphical plan explorer.
+- Execution plans can contain SQL text and compiled parameter values. Treat generated reports as sensitive and redact before sharing outside the team.
+- UTF-8 and UTF-16 ShowPlan XML are accepted; malformed numeric attributes are ignored rather than guessed.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
