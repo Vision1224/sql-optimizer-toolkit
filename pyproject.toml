@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-optimizer-toolkit"
+version = "0.1.0rc1"
+description = "Static SQL Server execution-plan analysis and regression comparison"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "SQL Optimizer Toolkit contributors" }]
+keywords = ["sql-server", "execution-plan", "showplan", "performance", "support-engineering"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Topic :: Database",
+]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/Vision1224/sql-optimizer-toolkit"
+
+[project.optional-dependencies]
+test = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+sqlopt = "sql_optimizer_toolkit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sql_optimizer_toolkit*"]
+
+[tool.setuptools.package-data]
+sql_optimizer_toolkit = ["demo/plans/*.sqlplan"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["error"]

@@ -1,0 +1,181 @@
+"""Command-line interface for static ShowPlan analysis."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from . import __version__
+from .compare import compare_reports, render_comparison
+from .demo import build_demo
+from .model import SEVERITIES, SEVERITY_RANK
+from .parser import ParseLimits, parse_plan
+from .report import build_report, render
+from .rules import RuleConfig, analyze
+from .xmlsafe import PlanError, XmlLimits
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return number
+
+
+def _positive_float(value: str) -> float:
+    number = float(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be positive")
+    return number
+
+
+def _parse_limits(args: argparse.Namespace) -> ParseLimits:
+    return ParseLimits(
+        xml=XmlLimits(
+            max_file_bytes=args.max_file_bytes,
+            max_elements=args.max_elements,
+            max_depth=args.max_depth,
+        ),
+        max_operators=args.max_operators,
+        max_statements=args.max_statements,
+        max_text_chars=args.max_text_chars,
+    )
+
+
+def _rule_config(args: argparse.Namespace) -> RuleConfig:
+    return RuleConfig(
+        large_scan_rows=args.large_scan_rows,
+        key_lookup_rows=args.key_lookup_rows,
+        cardinality_factor=args.cardinality_factor,
+        cardinality_min_actual=args.cardinality_min_actual,
+        hotspot_percent=args.hotspot_percent,
+        max_findings=args.max_findings,
+    )
+
+
+def _limits_payload(args: argparse.Namespace) -> dict[str, object]:
+    return {
+        "max_file_bytes": args.max_file_bytes,
+        "max_elements": args.max_elements,
+        "max_depth": args.max_depth,
+        "max_operators": args.max_operators,
+        "max_statements": args.max_statements,
+        "max_text_chars": args.max_text_chars,
+        "max_findings": args.max_findings,
+    }
+
+
+def _write(text: str, output: str) -> None:
+    if output == "-":
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        return
+    Path(output).write_text(text, encoding="utf-8", newline="\n")
+
+
+def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:
+    parsed = parse_plan(path, limits=_parse_limits(args))
+    analysis = analyze(parsed, _rule_config(args))
+    return build_report(
+        parsed,
+        analysis,
+        tool_version=__version__,
+        top=args.top,
+        limits=_limits_payload(args),
+    )
+
+
+def run_analyze(args: argparse.Namespace) -> int:
+    report = _report_for(args.plan, args)
+    _write(render(report, args.format), args.output)
+    if args.fail_on != "none":
+        threshold = SEVERITY_RANK[args.fail_on]
+        if any(SEVERITY_RANK[finding["severity"]] <= threshold for finding in report["findings"]):
+            return 3
+    return 0
+
+
+def run_compare(args: argparse.Namespace) -> int:
+    baseline = _report_for(args.baseline, args)
+    candidate = _report_for(args.candidate, args)
+    comparison = compare_reports(baseline, candidate, threshold_pct=args.threshold)
+    _write(render_comparison(comparison, args.format), args.output)
+    if args.fail_on_regression and comparison.verdict == "regressed":
+        return 4
+    return 0
+
+
+def run_demo(args: argparse.Namespace) -> int:
+    text, manifest = build_demo(
+        tool_version=__version__,
+        output_format=args.format,
+        top=args.top,
+        limits=_parse_limits(args),
+        config=_rule_config(args),
+        limits_payload=_limits_payload(args),
+    )
+    _write(text, args.output)
+    return 0 if manifest.get("verified") else 1
+
+
+def _add_analysis_args(parser: argparse.ArgumentParser, *, fail_on: bool) -> None:
+    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+    parser.add_argument("--output", default="-", help="write to PATH instead of stdout")
+    parser.add_argument("--top", type=_positive_int, default=10, help="operators shown in reports")
+    parser.add_argument("--max-file-bytes", type=_positive_int, default=20 * 1024 * 1024)
+    parser.add_argument("--max-elements", type=_positive_int, default=200_000)
+    parser.add_argument("--max-depth", type=_positive_int, default=256)
+    parser.add_argument("--max-operators", type=_positive_int, default=20_000)
+    parser.add_argument("--max-statements", type=_positive_int, default=1_000)
+    parser.add_argument("--max-text-chars", type=_positive_int, default=4_000)
+    parser.add_argument("--max-findings", type=_positive_int, default=200)
+    parser.add_argument("--large-scan-rows", type=_positive_float, default=10_000.0)
+    parser.add_argument("--key-lookup-rows", type=_positive_float, default=1_000.0)
+    parser.add_argument("--cardinality-factor", type=_positive_float, default=10.0)
+    parser.add_argument("--cardinality-min-actual", type=_positive_float, default=100.0)
+    parser.add_argument("--hotspot-percent", type=_positive_float, default=30.0)
+    if fail_on:
+        parser.add_argument("--fail-on", choices=("none", *SEVERITIES), default="none")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="sqlopt",
+        description="Static SQL Server execution-plan analysis. No SQL is executed.",
+    )
+    parser.add_argument("--version", action="version", version=f"sqlopt {__version__}")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    analyze_parser = subparsers.add_parser("analyze", help="analyze one .sqlplan file")
+    analyze_parser.add_argument("plan", help="path to ShowPlan XML")
+    _add_analysis_args(analyze_parser, fail_on=True)
+    analyze_parser.set_defaults(func=run_analyze)
+
+    compare_parser = subparsers.add_parser("compare", help="compare a candidate plan with a baseline")
+    compare_parser.add_argument("baseline", help="baseline ShowPlan XML")
+    compare_parser.add_argument("candidate", help="candidate ShowPlan XML")
+    compare_parser.add_argument("--threshold", type=_positive_float, default=5.0)
+    compare_parser.add_argument("--fail-on-regression", action="store_true")
+    _add_analysis_args(compare_parser, fail_on=False)
+    compare_parser.set_defaults(func=run_compare)
+
+    demo_parser = subparsers.add_parser("demo", help="run the bundled synthetic demo")
+    _add_analysis_args(demo_parser, fail_on=False)
+    demo_parser.set_defaults(func=run_demo)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except BrokenPipeError:
+        return 0
+    except PlanError as exc:
+        print(f"sqlopt: {exc.code}: {exc.detail}", file=sys.stderr)
+        return 1
+    except (ValueError, OSError) as exc:
+        print(f"sqlopt: {exc}", file=sys.stderr)
+        return 1

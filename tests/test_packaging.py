@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+import tomllib
+from importlib.resources import files
+from pathlib import Path
+
+from sql_optimizer_toolkit import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _project() -> dict:
+    with (ROOT / "pyproject.toml").open("rb") as handle:
+        return tomllib.load(handle)["project"]
+
+
+def test_version_matches_pyproject():
+    assert _project()["version"] == __version__
+
+
+def test_console_script_is_declared():
+    assert _project()["scripts"]["sqlopt"] == "sql_optimizer_toolkit.cli:main"
+
+
+def test_package_data_covers_demo_plans():
+    tool = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    assert "demo/plans/*.sqlplan" in tool["setuptools"]["package-data"]["sql_optimizer_toolkit"]
+
+
+def test_demo_plans_are_importable_resources():
+    plans = files("sql_optimizer_toolkit.demo").joinpath("plans")
+    names = sorted(item.name for item in plans.iterdir() if item.name.endswith(".sqlplan"))
+    assert names == ["checkout_actual.sqlplan", "orders_baseline.sqlplan", "orders_optimized.sqlplan"]
+
+
+def test_no_runtime_dependencies():
+    assert _project()["dependencies"] == []

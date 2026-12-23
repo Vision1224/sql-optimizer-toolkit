@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ShowPlanXML xmlns="http://schemas.microsoft.com/sqlserver/2004/07/showplan" Version="1.564" Build="16.0.1000.6">
+  <BatchSequence>
+    <Batch>
+      <Statements>
+        <StmtSimple StatementCompId="1" StatementEstRows="120" StatementId="1" StatementOptmLevel="FULL" StatementSubTreeCost="3.2" StatementText="SELECT o.OrderId, o.TotalDue FROM Sales.Orders AS o WHERE o.CustomerEmail = @email ORDER BY o.OrderDate DESC" StatementType="SELECT" QueryHash="0x8A1B2C3D4E5F" QueryPlanHash="0x9F8E7D6C5B4A" RetrievedFromCache="false">
+          <QueryPlan CachedPlanSize="48" CompileTime="8" CompileCPU="8" CompileMemory="192" DegreeOfParallelism="1" MemoryGrant="4096">
+            <MemoryGrantInfo SerialRequiredMemory="1024" SerialDesiredMemory="4096" GrantedMemory="4096" MaxUsedMemory="2048" />
+            <ParameterList>
+              <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
+            </ParameterList>
+            <RelOp AvgRowSize="120" EstimateCPU="0.2" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120" LogicalOp="Inner Join" NodeId="0" Parallel="false" PhysicalOp="Nested Loops" EstimatedTotalSubtreeCost="3.2" ActualRows="120" ActualExecutions="1">
+              <NestedLoops Optimized="true">
+                <OuterReferences>
+                  <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="OrderId" />
+                </OuterReferences>
+              </NestedLoops>
+              <RelOp AvgRowSize="100" EstimateCPU="0.1" EstimateIO="1.0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120" LogicalOp="Index Seek" NodeId="1" Parallel="false" PhysicalOp="Index Seek" EstimatedTotalSubtreeCost="1.1" ActualRows="120" ActualExecutions="1">
+                <IndexScan Ordered="true" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                  <DefinedValues />
+                  <Object Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Index="[IX_Orders_CustomerEmail_OrderDate]" Alias="[o]" />
+                  <SeekPredicates>
+                    <SeekPredicateNew>
+                      <SeekKeys>
+                        <Prefix ScanType="EQ">
+                          <RangeColumns>
+                            <ColumnReference Database="[SalesDB]" Schema="[Sales]" Table="[Orders]" Alias="[o]" Column="CustomerEmail" />
+                          </RangeColumns>
+                          <RangeExpressions>
+                            <ScalarOperator ScalarString="[@email]">
+                              <Identifier>
+                                <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
+                              </Identifier>
+                            </ScalarOperator>
+                          </RangeExpressions>
+                        </Prefix>
+                      </SeekKeys>
+                    </SeekPredicateNew>
+                  </SeekPredicates>
+                </IndexScan>
+              </RelOp>
+              <RelOp AvgRowSize="40" EstimateCPU="0.1" EstimateIO="1.8" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120" LogicalOp="Index Seek" NodeId="2" Parallel="false" PhysicalOp="Index Seek" EstimatedTotalSubtreeCost="1.9" ActualRows="120" ActualExecutions="1">
+                <IndexScan Ordered="true" ForcedIndex="false" ForceScan="false" NoExpandHint="false" Storage="RowStore">
+                  <DefinedValues />
+                  <Object Database="[SalesDB]" Schema="[Sales]" Table="[OrderLines]" Index="[IX_OrderLines_OrderId]" Alias="[l]" />
+                </IndexScan>
+              </RelOp>
+            </RelOp>
+          </QueryPlan>
+        </StmtSimple>
+      </Statements>
+    </Batch>
+  </BatchSequence>
+</ShowPlanXML>
