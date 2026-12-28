@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a fake-secret redaction test kit for CLI reports and refusal messages.
+
 - Read real ShowPlan placement: nested child `RelOp` elements,
   `Warnings/@NoJoinPredicate`, `IndexScan/@Lookup`, `UserDefinedFunction` inside a
   Compute Scalar, `EstimatedRowsRead`/`TableCardinality`/`ActualRowsRead`,
