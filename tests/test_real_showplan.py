@@ -479,6 +479,137 @@ def test_quoted_identifier_true_or_absent_keeps_double_quoted_identifiers():
         assert REDACTION_MARKER in text
 
 
+_NUMERIC_LEAKS = (
+    "123456789",
+    "4111111111111111",
+    "0xDEADBEEFCAFE1234",
+    "987654321",
+    "1.25",
+    "1e10",
+)
+
+
+def _numeric_plan() -> str:
+    scalar = "CONVERT_IMPLICIT(nvarchar(50),[dbo].[C].[Ssn],0)=987654321"
+    return wrap(
+        statement(
+            text=(
+                "SELECT c.Name FROM dbo.C c WHERE c.Ssn = 123456789 "
+                "AND c.Card = 4111111111111111 AND c.Tok = 0xDEADBEEFCAFE1234 "
+                "AND c.Rate = 1.25 AND c.Sci = 1e10"
+            ),
+            plan=query_plan(
+                relops=relop(
+                    node_id=0,
+                    physical="Clustered Index Scan",
+                    logical="Clustered Index Scan",
+                    body=(
+                        '<IndexScan Ordered="false">'
+                        '<Object Database="[db]" Schema="[dbo]" Table="[C]" />'
+                        f'<Predicate><ScalarOperator ScalarString="{scalar}" /></Predicate>'
+                        "</IndexScan>"
+                    ),
+                )
+            ),
+        )
+    )
+
+
+def test_numeric_literals_are_redacted_without_touching_identifiers():
+    text = "SELECT col1, @p1, [Col2], 123, 4.5, 0xAB FROM dbo.T3 WHERE x = 6"
+    assert redact_literals(text, redact_numbers=True) == (
+        "SELECT col1, @p1, [Col2], [redacted], [redacted], [redacted] "
+        "FROM dbo.T3 WHERE x = [redacted]"
+    )
+    assert redact_literals("SELECT 1", redact_numbers=False) == "SELECT 1"
+
+
+def test_numeric_literals_are_redacted_in_reports():
+    report = _report(_numeric_plan())
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        for leak in _NUMERIC_LEAKS:
+            assert leak not in rendered
+        assert REDACTION_MARKER in rendered
+    assert "987654321" not in render(report, "markdown")
+    shown = _report(_numeric_plan(), redact=False)
+    for leak in _NUMERIC_LEAKS:
+        assert leak in render(shown, "text")
+
+
+def test_numeric_redaction_preserves_identifiers_and_plan_attributes():
+    plan = wrap(
+        statement(
+            text=(
+                "SELECT [Col1], &quot;Quoted1&quot;, col2, @p1 "
+                "FROM dbo.Table3 WHERE col4 = 42"
+            ),
+            plan=query_plan(relops=relop(node_id=7, estimated_rows="1000")),
+        )
+    )
+    report = _report(plan)
+    text = report["statements"][0]["text"]
+    for keep in ("[Col1]", '"Quoted1"', "col2", "@p1", "Table3", "col4"):
+        assert keep in text
+    assert "42" not in text
+    assert REDACTION_MARKER in text
+    assert report["operators"][0]["node_id"] == 7
+    assert report["operators"][0]["estimated_rows"] == 1000.0
+
+
+def test_hex_password_hash_is_redacted():
+    report = _report(
+        wrap(statement(text="CREATE LOGIN b WITH PASSWORD = 0x0200A1B2C3D4E5F6 HASHED"))
+    )
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        assert "0x0200A1B2C3D4E5F6" not in rendered
+        assert REDACTION_MARKER in rendered
+
+
+def test_unclosed_bracket_redacts_following_literals():
+    report = _report(
+        wrap(statement(text="SELECT 1 FROM dbo.C WHERE [c.Odd = 'SECRET' AND c.X = 42 -- LEAKBR"))
+    )
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        for leak in ("SECRET", "42", "LEAKBR"):
+            assert leak not in rendered
+        assert REDACTION_MARKER in rendered
+
+
+def test_unclosed_double_quote_redacts_following_literals():
+    report = _report(
+        wrap(
+            statement(
+                text=(
+                    "SELECT 1 FROM dbo.C WHERE &quot;c.Odd = 'SECRETQ' "
+                    "AND c.X = 43 -- LEAKQT"
+                )
+            )
+        )
+    )
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        for leak in ("SECRETQ", "43", "LEAKQT"):
+            assert leak not in rendered
+        assert REDACTION_MARKER in rendered
+
+
+def test_non_finite_estimate_rows_keeps_json_valid():
+    for raw in ("NaN", "Infinity", "-Infinity"):
+        plan = wrap(
+            statement(
+                plan=query_plan(
+                    relops=relop(node_id=0, estimated_rows=raw, cost="Infinity")
+                )
+            )
+        )
+        payload = json.loads(render(_report(plan), "json"))
+        assert payload["operators"][0]["estimated_rows"] is None
+        assert payload["operators"][0]["estimated_subtree_cost"] is None
+
+
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "sql_optimizer_toolkit", *args],
@@ -515,6 +646,38 @@ def test_cli_redacts_comments_and_show_literals_keeps_them(tmp_path):
     assert shown.returncode == 0
     assert "LEAKBLOCK" in shown.stdout
     assert "LEAKCMT" in shown.stdout
+
+
+def test_numeric_literals_are_redacted_in_utf16_and_utf8_files(tmp_path):
+    for encoding in ("utf-16", "utf-8"):
+        xml = _numeric_plan()
+        if encoding == "utf-8":
+            xml = xml.replace('encoding="utf-16"', 'encoding="utf-8"', 1)
+        payload = xml.encode(encoding)
+        if encoding == "utf-16":
+            assert payload.startswith(b"\xff\xfe")
+        path = tmp_path / f"numeric-{encoding}.sqlplan"
+        path.write_bytes(payload)
+        result = _run_cli("analyze", str(path), "--format", "json")
+        assert result.returncode == 0, result.stderr
+        for leak in _NUMERIC_LEAKS:
+            assert leak not in result.stdout
+        assert REDACTION_MARKER in result.stdout
+
+
+def test_cli_json_survives_non_finite_numeric_attributes(tmp_path):
+    plan = wrap(
+        statement(
+            plan=query_plan(relops=relop(node_id=0, estimated_rows="NaN", cost="Infinity"))
+        )
+    )
+    path = tmp_path / "nan.sqlplan"
+    path.write_bytes(plan.encode("utf-16"))
+    result = _run_cli("analyze", str(path), "--format", "json")
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload["operators"][0]["estimated_rows"] is None
+    assert payload["operators"][0]["estimated_subtree_cost"] is None
 
 
 def test_demo_output_never_contains_bundled_literals():

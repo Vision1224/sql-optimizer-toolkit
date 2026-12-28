@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -96,9 +97,10 @@ def _attr_float(element: ET.Element, name: str, default: float | None = None) ->
     if raw is None or raw == "":
         return default
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
         return default
+    return value if math.isfinite(value) else default
 
 
 def _attr_int(element: ET.Element, name: str, default: int | None = None) -> int | None:
@@ -167,10 +169,20 @@ def _truthy(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes"}
 
 
-def _redact_value(value: str, redact: bool, *, quoted_identifier: bool = True) -> str:
+def _redact_value(
+    value: str,
+    redact: bool,
+    *,
+    quoted_identifier: bool = True,
+    redact_numbers: bool = False,
+) -> str:
     if not redact:
         return value
-    return redact_literals(value, quoted_identifier=quoted_identifier)
+    return redact_literals(
+        value,
+        quoted_identifier=quoted_identifier,
+        redact_numbers=redact_numbers,
+    )
 
 
 def _statement_quoted_identifier(statement: ET.Element) -> bool:
@@ -264,7 +276,12 @@ def _expressions(
         if not raw:
             continue
         text = truncate(
-            _redact_value(raw.strip(), redact, quoted_identifier=quoted_identifier),
+            _redact_value(
+                raw.strip(),
+                redact,
+                quoted_identifier=quoted_identifier,
+                redact_numbers=True,
+            ),
             _MAX_EXPRESSION_CHARS,
         )
         if text and text not in seen:
@@ -403,7 +420,12 @@ def _warnings(
         for node in list(container):
             kind = local_name(node.tag)
             attributes = {
-                key: _redact_value(value, redact, quoted_identifier=quoted_identifier)
+                key: _redact_value(
+                    value,
+                    redact,
+                    quoted_identifier=quoted_identifier,
+                    redact_numbers=kind == "PlanAffectingConvert",
+                )
                 for key, value in sorted(node.attrib.items())
             }
             add(node_id, kind, attributes)
@@ -429,10 +451,10 @@ def parse_plan(
 ) -> ParsedPlan:
     """Parse a ShowPlan XML document into bounded, deterministic facts.
 
-    ``redact_literals`` replaces comments, string literals, double-quoted
-    literals (when the statement's ``QUOTED_IDENTIFIER`` is off), and parameter
-    values with a fixed marker at parse time, so no later report or comparison
-    can leak them.
+    ``redact_literals`` replaces comments, string and numeric literals,
+    double-quoted literals (when the statement's ``QUOTED_IDENTIFIER`` is off),
+    and parameter values with a fixed marker at parse time, so no later report
+    or comparison can leak them.
     """
     active = limits or ParseLimits()
     root, detected_name = load_plan_xml(source, limits=active.xml, source_name=source_name)
@@ -460,7 +482,12 @@ def parse_plan(
         quoted_identifier = _statement_quoted_identifier(statement_element)
         raw_text = _attr_str(statement_element, "StatementText", "") or ""
         statement_text = truncate(
-            _redact_value(raw_text, redact_literals, quoted_identifier=quoted_identifier),
+            _redact_value(
+                raw_text,
+                redact_literals,
+                quoted_identifier=quoted_identifier,
+                redact_numbers=True,
+            ),
             active.max_text_chars,
         )
         operator_start = len(operators)

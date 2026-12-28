@@ -36,7 +36,7 @@ This walkthrough analyzes two synthetic plans and compares them. It is static es
 
 ##### Details and recommendations
 
-- **HIGH / implicit-conversion**: Seek Plan. Expression: CONVERT_IMPLICIT(nvarchar(255),[SalesDB].[Sales].[Orders].[CustomerEmail] as [o].[CustomerEmail],0)=[@email]
+- **HIGH / implicit-conversion**: Seek Plan. Expression: CONVERT_IMPLICIT(nvarchar([redacted]),[SalesDB].[Sales].[Orders].[CustomerEmail] as [o].[CustomerEmail],[redacted])=[@email]
   - Recommendation: Align parameter and column data types, or change the predicate so the column side is not converted.
 - **HIGH / memory-grant-warning**: MemoryGrantWarning: GrantWarningKind=Excessive Grant, GrantedMemory=204800, MaxUsedMemory=98304, RequestedMemory=102400
   - Recommendation: Review the memory grant, row-size estimates, and concurrency.

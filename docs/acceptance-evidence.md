@@ -52,16 +52,16 @@ are development/build tools only.
 
 ```text
 $ python3 -m pytest
-........................................................................ [ 58%]
-...................................................              [100%]
-123 passed (about 4.9s on the verification host)
+........................................................................ [ 54%]
+............................................................              [100%]
+132 passed (about 5.2s on the verification host)
 ```
 
 | Area | Tests | Boundary exercised |
 | --- | ---: | --- |
 | XML safety and bounds | 13 | DTD/ENTITY rejection, size/depth/element ceilings, root validation |
 | Parser | 15 | statements, operators, warnings, missing indexes, actual rows, truncation |
-| Real-format ShowPlan | 34 | Warnings attributes, `IndexScan Lookup`, per-execution cardinality, `UserDefinedFunction`, rows read, literal/comment redaction, `QUOTED_IDENTIFIER`, UTF-16 BOM, mislabeled encoding declarations, plan-level warnings, multi-thread counters, `StmtCond`/`StmtCursor` |
+| Real-format ShowPlan | 43 | Warnings attributes, `IndexScan Lookup`, per-execution cardinality, `UserDefinedFunction`, rows read, literal/numeric/comment redaction, `QUOTED_IDENTIFIER`, unclosed quotes, non-finite numerics, UTF-16 BOM, UTF-8 files, mislabeled encoding declarations, plan-level warnings, multi-thread counters, `StmtCond`/`StmtCursor` |
 | Rules | 15 | every rule family, thresholds, deduplication, ordering, metrics |
 | Reports | 7 | JSON schema, text, Markdown, top-N, determinism |
 | Comparison | 7 | improved/regressed/unchanged, threshold, rendering |
@@ -145,7 +145,7 @@ verdict:      improved
 delta:        -92.47%
 baseline:     cost=42.5, 6 high, 2 medium, 2 info
 candidate:    cost=3.2, 0 high, 0 medium, 2 info
-sha256:       4304e16d13489da5e4c95148e16cc96eb92286e8eea82759d36d39662c9dc601
+sha256:       2377ec220958f149b4377edc14eb23f0ca6515b0de67d26ffcdbbeacfa59b7a9
 deterministic: true
 verified:      true
 ```
@@ -166,7 +166,7 @@ Both runs produce identical output. `docs/demo.md` is generated with
 ```text
 $ ./scripts/verify-install.sh
 sqlopt 0.1.0rc1
-installed demo verified: 4304e16d13489da5
+installed demo verified: 2377ec220958f149
 installed analyze OK: 6 high findings
 clean install OK
 ```
@@ -187,7 +187,7 @@ than source-tree fixtures.
 | Bounded file, elements, depth | `XmlLimits`; tests for `plan_too_large`, `plan_too_complex`, `plan_too_deep`. |
 | Bounded statements, operators, text, findings | `ParseLimits`, `RuleConfig.max_findings`; truncation tests. |
 | Unknown warnings are not dropped | `plan-warning` rule; `tests/test_rules.py`. |
-| Literals, comments, and parameter values do not leak | Parser redacts `'...'`/`N'...'`, `--` and nested `/* ... */` comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and parameter values with `[redacted]`; `--show-literals` opts out; `tests/test_real_showplan.py` checks text, JSON, Markdown, CLI, and demo. |
+| Literals, numbers, comments, and parameter values do not leak | Parser redacts `'...'`/`N'...'`, integer/decimal/`0x` hex literals, `--` and nested `/* ... */` comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and parameter values with `[redacted]`; unclosed brackets/quotes fall back to redacting the rest; `--show-literals` opts out; `tests/test_real_showplan.py` checks text, JSON, Markdown, CLI, UTF-8, UTF-16, and demo. |
 | Deterministic output | Sorted findings/operators/keys; fixed float formatting; demo SHA-256 rebuilt and compared. |
 | Installed CLI is really installed | `tests/test_installed_cli.py` session fixture builds a venv and runs `bin/sqlopt`. |
 | Synthetic fixtures only | `orders_*` and `checkout_actual` plans use invented names and values. |
@@ -198,7 +198,7 @@ than source-tree fixtures.
 | EES dimension | Delivered artifact |
 | --- | --- |
 | Exactness | Baseline commit `dc66546`, tag `v0.1.0rc1`, exact commands and observed output in this file. |
-| Evidence | 123 passing tests, lint clean, installed-CLI transcript, demo SHA-256, clean-install transcript. |
+| Evidence | 132 passing tests, lint clean, installed-CLI transcript, demo SHA-256, clean-install transcript. |
 | Safety | Offline static analysis, DTD-free bounded parser, deterministic output, synthetic-only plans, documented privacy limits. |
 
 ## 8. Limitations
@@ -207,6 +207,6 @@ Documented in [README.md](../README.md#limitations) and
 [execution-plan-analysis.md](execution-plan-analysis.md). The short version:
 static estimates only; ShowPlan XML only; missing-index DDL is advisory;
 cardinality is compared per execution and remains a heuristic; large plans are
-truncated; comments are redacted along with literals, but redaction is pattern
-based, so identifiers and unusual forms can still leak and reports must be
-reviewed before external sharing.
+truncated; comments and numeric literals are redacted along with strings, but
+redaction is pattern based, so identifiers and unusual forms can still leak and
+reports must be reviewed before external sharing.

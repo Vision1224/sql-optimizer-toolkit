@@ -12,8 +12,8 @@ def _is_identifier_char(char: str) -> bool:
     return char.isalnum() or char in _IDENTIFIER_CHARS
 
 
-def _quoted_end(text: str, start: int, quote: str) -> int:
-    """Return the index just past a quoted run with doubled-quote escapes."""
+def _quoted_end(text: str, start: int, quote: str) -> int | None:
+    """Return the index just past a quoted run, or None when unclosed."""
     index = start + 1
     while index < len(text):
         if text[index] == quote:
@@ -23,10 +23,10 @@ def _quoted_end(text: str, start: int, quote: str) -> int:
                 return index + 1
         else:
             index += 1
-    return len(text)
+    return None
 
 
-def _bracket_end(text: str, start: int) -> int:
+def _bracket_end(text: str, start: int) -> int | None:
     index = start + 1
     while index < len(text):
         if text[index] == "]":
@@ -36,26 +36,80 @@ def _bracket_end(text: str, start: int) -> int:
                 return index + 1
         else:
             index += 1
-    return len(text)
+    return None
 
 
-def redact_literals(text: str, *, quoted_identifier: bool = True) -> str:
-    """Replace comments, string literals, and optionally double-quoted literals.
+def _is_digit(char: str) -> bool:
+    return "0" <= char <= "9"
+
+
+def _is_number_start(text: str, index: int) -> bool:
+    if index > 0 and _is_identifier_char(text[index - 1]):
+        return False
+    char = text[index]
+    return _is_digit(char) or (
+        char == "." and index + 1 < len(text) and _is_digit(text[index + 1])
+    )
+
+
+def _number_end(text: str, start: int) -> int:
+    if (
+        text.startswith(("0x", "0X"), start)
+        and start + 2 < len(text)
+        and text[start + 2] in "0123456789abcdefABCDEF"
+    ):
+        end = start + 2
+        while end < len(text) and text[end] in "0123456789abcdefABCDEF":
+            end += 1
+        return end
+
+    end = start
+    if text[end] == ".":
+        end += 1
+        while end < len(text) and _is_digit(text[end]):
+            end += 1
+    else:
+        while end < len(text) and _is_digit(text[end]):
+            end += 1
+        if end < len(text) and text[end] == ".":
+            end += 1
+            while end < len(text) and _is_digit(text[end]):
+                end += 1
+    if end < len(text) and text[end] in "eE":
+        exponent = end + 1
+        if exponent < len(text) and text[exponent] in "+-":
+            exponent += 1
+        if exponent < len(text) and _is_digit(text[exponent]):
+            end = exponent
+            while end < len(text) and _is_digit(text[end]):
+                end += 1
+    return end
+
+
+def redact_literals(
+    text: str, *, quoted_identifier: bool = True, redact_numbers: bool = True
+) -> str:
+    """Replace comments, string literals, and numeric literals.
 
     Handles ``'...'`` and ``N'...'`` with doubled quotes, ``--`` line comments,
     nested ``/* ... */`` block comments, bracket identifiers, and doubled quotes.
     Double-quoted values become literals only when ``quoted_identifier`` is
-    false; otherwise they are kept as identifiers. Marker detection is pattern
-    based, not a SQL parser, so an unusual form may survive.
+    false; otherwise they are kept as identifiers. When ``redact_numbers`` is
+    true (the default), integer, decimal, exponent, and ``0x`` hex literals are
+    replaced unless they are part of an identifier or a bracketed name.
+    Detection is pattern based, not a SQL parser, so an unusual form may survive.
+
+    An unclosed bracket or double-quoted identifier switches the rest of the
+    text to literal-redaction mode, so a malformed quote cannot hide later
+    literals or comments.
     """
     if not text:
-        return text
-    if not ("'" in text or '"' in text or "/*" in text or "--" in text):
         return text
 
     out: list[str] = []
     index = 0
     length = len(text)
+    fallback = False
     while index < length:
         char = text[index]
         unicode_literal = (
@@ -66,19 +120,35 @@ def redact_literals(text: str, *, quoted_identifier: bool = True) -> str:
         )
         if char == "'" or unicode_literal:
             start = index + 2 if unicode_literal else index + 1
-            index = _quoted_end(text, start, "'")
+            end = _quoted_end(text, start, "'")
             out.append(REDACTION_MARKER)
-        elif char == '"' and not quoted_identifier:
-            index = _quoted_end(text, index, '"')
+            index = length if end is None else end
+        elif char == '"' and (not quoted_identifier or fallback):
+            end = _quoted_end(text, index, '"')
             out.append(REDACTION_MARKER)
+            index = length if end is None else end
         elif char == '"':
             end = _quoted_end(text, index, '"')
-            out.append(text[index:end])
-            index = end
+            if end is None:
+                fallback = True
+                out.append(REDACTION_MARKER)
+                index += 1
+            else:
+                out.append(text[index:end])
+                index = end
         elif char == "[":
+            if fallback:
+                out.append(char)
+                index += 1
+                continue
             end = _bracket_end(text, index)
-            out.append(text[index:end])
-            index = end
+            if end is None:
+                fallback = True
+                out.append(char)
+                index += 1
+            else:
+                out.append(text[index:end])
+                index = end
         elif char == "-" and index + 1 < length and text[index + 1] == "-":
             end = index + 2
             while end < length and text[end] not in "\r\n":
@@ -109,6 +179,9 @@ def redact_literals(text: str, *, quoted_identifier: bool = True) -> str:
                     end += 1
             out.append(REDACTION_MARKER)
             index = end
+        elif redact_numbers and _is_number_start(text, index):
+            index = _number_end(text, index)
+            out.append(REDACTION_MARKER)
         else:
             out.append(char)
             index += 1
