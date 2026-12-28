@@ -159,6 +159,19 @@ def assert_literals_hidden(output: str, literals: set[str], numbers: set[str]):
     assert not leaks, f"numeric literals leaked in SQL text: {sorted(leaks)!r}"
 
 
+def assert_analyze_format(output: str, output_format: str):
+    if output_format == "text":
+        lines = output.splitlines()
+        assert lines[0].startswith("SQL Optimizer Toolkit ")
+        assert lines[1] and set(lines[1]) == {"="}
+    elif output_format == "markdown":
+        assert output.startswith("# SQL Optimizer Toolkit ")
+        assert "| Metric | Value |" in output
+    else:
+        payload = json.loads(output)
+        assert payload["schema"] == "sqlopt.report/v1"
+
+
 @pytest.mark.parametrize("name", HASHES)
 @pytest.mark.parametrize("output_format", ["text", "json", "markdown"])
 def test_analyze_public_plan_formats_parse_and_redact(name: str, output_format: str):
@@ -166,10 +179,10 @@ def test_analyze_public_plan_formats_parse_and_redact(name: str, output_format: 
     literals, numbers = fixture_literals(path)
     result = run_cli("analyze", str(path), "--format", output_format)
     assert result.returncode == 0, result.stderr
+    assert_analyze_format(result.stdout, output_format)
     assert_literals_hidden(result.stdout, literals, numbers)
     if output_format == "json":
         payload = json.loads(result.stdout)
-        assert payload["schema"] == "sqlopt.report/v1"
         assert payload["statements"]
         assert payload["operators"]
 
@@ -223,6 +236,7 @@ def test_show_literals_numeric_positive_control(output_format: str):
     _, numbers = fixture_literals(path)
     result = run_cli("analyze", str(path), "--format", output_format, "--show-literals")
     assert result.returncode == 0, result.stderr
+    assert_analyze_format(result.stdout, output_format)
     # Markdown renders no statement text for this fixture, even with literals
     # enabled; its numeric SQL check sees only numbers in finding expressions.
     assert leaked_numeric_literals(result.stdout, numbers), f"no numeric SQL literal detected in {output_format} output"
