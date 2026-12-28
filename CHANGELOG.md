@@ -1,0 +1,32 @@
+# Changelog
+
+## Unreleased
+
+- Read real ShowPlan placement: nested child `RelOp` elements,
+  `Warnings/@NoJoinPredicate`, `IndexScan/@Lookup`, `UserDefinedFunction` inside a
+  Compute Scalar, `EstimatedRowsRead`/`TableCardinality`/`ActualRowsRead`,
+  query-plan level `UnmatchedIndexes`, and `StmtCond`/`StmtCursor` plans.
+- Compare cardinality per execution instead of comparing total actual rows with a
+  per-execution estimate. Parallel operators that ran once use their total rows.
+- Accept UTF-8 files that carry a stale `encoding="utf-16"` declaration.
+- Redact string and Unicode string literals, integer/decimal/`0x` hex
+  literals, money literals with currency signs, `--` and nested `/* ... */`
+  comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and
+  parameter values in every report by default; add `--show-literals` to opt
+  out.
+- Redact the rest of a statement after an unclosed bracket or double quote, and
+  treat non-finite numeric plan attributes as missing so JSON stays valid.
+- Convert the bundled baseline demo plan to the real format with
+  `RunTimeInformation` counters across four threads.
+
+## 0.1.0rc1 — 2026-12-23
+
+Initial release candidate.
+
+- Static ShowPlan XML parsing with bounded, DTD-free loading.
+- Deterministic findings for scans, missing indexes, spills, implicit conversions, key lookups, cardinality mismatches, memory grants, scalar UDFs, optimizer aborts, and unknown warnings.
+- Missing-index DDL suggestions with escaped identifiers and deterministic index names.
+- Text, JSON (`sqlopt.report/v1`), and Markdown reports.
+- Baseline-to-candidate comparison (`sqlopt.comparison/v1`) with regression gate.
+- Bundled synthetic demo (`sqlopt.demo/v1`) with a reproducible SHA-256.
+- Installed console-script tests and clean-install verification.
