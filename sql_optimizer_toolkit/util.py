@@ -155,7 +155,7 @@ def redact_literals(
             and (index == 0 or not _is_identifier_char(text[index - 1]))
         )
         if char == "'" or unicode_literal:
-            start = index + 2 if unicode_literal else index + 1
+            start = index + 1 if unicode_literal else index
             end = _quoted_end(text, start, "'")
             out.append(REDACTION_MARKER)
             index = length if end is None else end

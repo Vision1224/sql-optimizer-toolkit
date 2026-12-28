@@ -1,12 +1,24 @@
 from __future__ import annotations
 
 from sql_optimizer_toolkit.util import (
+    REDACTION_MARKER,
     TRUNCATION_MARKER,
     format_float,
     quote_ident,
+    redact_literals,
     strip_ident,
     truncate,
 )
+
+
+def test_redact_literals_handles_empty_and_escaped_quotes():
+    assert redact_literals("ISNULL(x, '') = 'Jeff'") == (
+        f"ISNULL(x, {REDACTION_MARKER}) = {REDACTION_MARKER}"
+    )
+    assert redact_literals("N'' + 'x'") == f"{REDACTION_MARKER} + {REDACTION_MARKER}"
+    assert redact_literals("''''") == REDACTION_MARKER
+    assert redact_literals("'it''s'") == REDACTION_MARKER
+    assert redact_literals("'unclosed") == REDACTION_MARKER
 
 
 def test_truncate_keeps_short_text():

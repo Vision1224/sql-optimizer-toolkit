@@ -27,6 +27,14 @@ def test_package_data_covers_demo_plans():
     assert "demo/plans/*.sqlplan" in tool["setuptools"]["package-data"]["sql_optimizer_toolkit"]
 
 
+def test_public_fixture_plans_are_not_wheel_package_data():
+    tool = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
+    packages = tool["setuptools"]["packages"]["find"]["include"]
+    package_data = tool["setuptools"].get("package-data", {})
+    assert packages == ["sql_optimizer_toolkit*"]
+    assert all("tests/fixtures/public_plans" not in pattern for patterns in package_data.values() for pattern in patterns)
+
+
 def test_demo_plans_are_importable_resources():
     plans = files("sql_optimizer_toolkit.demo").joinpath("plans")
     names = sorted(item.name for item in plans.iterdir() if item.name.endswith(".sqlplan"))
