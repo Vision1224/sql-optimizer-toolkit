@@ -205,16 +205,21 @@ non-finite numbers.
 
 Execution plans can contain:
 
-- `StatementText` with literals or business logic;
-- `ScalarOperator/@ScalarString` and `PlanAffectingConvert/@Expression`;
+- `StatementText` with literals, comments, or business logic;
+- `ScalarOperator/@ScalarString` and `PlanAffectingConvert/@Expression`, which
+  can also contain literals and comments;
 - `ParameterCompiledValue` / `ParameterRuntimeValue`;
 - object and index names that reveal schema design.
 
 By default `sqlopt` redacts string and Unicode string literals (`'...'` and
-`N'...'`) in statement text, scalar expressions, and warning expressions, and it
-replaces compiled and runtime parameter values with the fixed marker
-`[redacted]`. The report records `plan.literals_redacted`. This applies to every
-output format (`text`, `json`, `markdown`), to comparisons, and to the demo.
+`N'...'`), `--` line comments, and nested `/* ... */` block comments in statement
+text, scalar expressions, and warning expressions. It also replaces compiled and
+runtime parameter values with the fixed marker `[redacted]`. When the statement's
+`StatementSetOptions` has `QUOTED_IDENTIFIER="false"`, double-quoted values are
+treated as literals and redacted; double-quoted identifiers are kept when the
+option is true or absent. The report records `plan.literals_redacted`. This
+applies to every output format (`text`, `json`, `markdown`), to comparisons, and
+to the demo.
 
 `--show-literals` opts out for local debugging, for example:
 
@@ -223,10 +228,10 @@ sqlopt analyze plan.sqlplan --show-literals
 ```
 
 Redaction is pattern based, not a SQL parser. It handles ordinary literals,
-`N'...'` literals, and doubled quotes. A literal split by comments or produced by
-an unusual expression form may survive, and identifiers are not redacted. Object
-and index names still reveal schema design. Treat reports as sensitive and
-review them before sharing outside the team.
+`N'...'` literals, doubled quotes, bracket identifiers, and nested comments, but
+it can miss other forms. Identifiers are not redacted. Object and index names
+still reveal schema design. Treat reports as sensitive and review them before
+sharing outside the team.
 
 ## 8. Extending
 

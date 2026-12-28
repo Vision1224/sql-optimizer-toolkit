@@ -167,8 +167,19 @@ def _truthy(raw: str | None) -> bool:
     return (raw or "").strip().lower() in {"1", "true", "yes"}
 
 
-def _redact_value(value: str, redact: bool) -> str:
-    return redact_literals(value) if redact else value
+def _redact_value(value: str, redact: bool, *, quoted_identifier: bool = True) -> str:
+    if not redact:
+        return value
+    return redact_literals(value, quoted_identifier=quoted_identifier)
+
+
+def _statement_quoted_identifier(statement: ET.Element) -> bool:
+    """``QUOTED_IDENTIFIER`` defaults to true when the plan does not say."""
+    options = _first_child(statement, "StatementSetOptions")
+    if options is None:
+        return True
+    raw = options.get("QUOTED_IDENTIFIER")
+    return True if raw is None else _truthy(raw)
 
 
 def _redact_parameter(value: str | None, redact: bool) -> str | None:
@@ -243,14 +254,19 @@ def _object_reference(rel: ET.Element) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _expressions(rel: ET.Element, redact: bool = True) -> tuple[str, ...]:
+def _expressions(
+    rel: ET.Element, redact: bool = True, *, quoted_identifier: bool = True
+) -> tuple[str, ...]:
     seen: set[str] = set()
     values: list[str] = []
     for scalar in _own_descendants(rel, "ScalarOperator"):
         raw = _attr_str(scalar, "ScalarString")
         if not raw:
             continue
-        text = truncate(_redact_value(raw.strip(), redact), _MAX_EXPRESSION_CHARS)
+        text = truncate(
+            _redact_value(raw.strip(), redact, quoted_identifier=quoted_identifier),
+            _MAX_EXPRESSION_CHARS,
+        )
         if text and text not in seen:
             seen.add(text)
             values.append(text)
@@ -352,7 +368,13 @@ def _parameters(query_plan: ET.Element, statement_id: int, *, redact: bool) -> l
     )
 
 
-def _warnings(query_plan: ET.Element, statement_id: int, *, redact: bool) -> list[WarningInfo]:
+def _warnings(
+    query_plan: ET.Element,
+    statement_id: int,
+    *,
+    redact: bool,
+    quoted_identifier: bool = True,
+) -> list[WarningInfo]:
     found: dict[tuple[object, ...], WarningInfo] = {}
     containers: list[tuple[ET.Element, int | None]] = []
     for rel in _descendants(query_plan, "RelOp"):
@@ -381,7 +403,8 @@ def _warnings(query_plan: ET.Element, statement_id: int, *, redact: bool) -> lis
         for node in list(container):
             kind = local_name(node.tag)
             attributes = {
-                key: _redact_value(value, redact) for key, value in sorted(node.attrib.items())
+                key: _redact_value(value, redact, quoted_identifier=quoted_identifier)
+                for key, value in sorted(node.attrib.items())
             }
             add(node_id, kind, attributes)
 
@@ -389,7 +412,7 @@ def _warnings(query_plan: ET.Element, statement_id: int, *, redact: bool) -> lis
     for container in _children(query_plan, "UnmatchedIndexes"):
         for obj in _descendants(container, "Object"):
             attributes = {
-                key: _redact_value(value, redact)
+                key: _redact_value(value, redact, quoted_identifier=quoted_identifier)
                 for key, value in sorted(obj.attrib.items())
                 if value
             }
@@ -406,8 +429,10 @@ def parse_plan(
 ) -> ParsedPlan:
     """Parse a ShowPlan XML document into bounded, deterministic facts.
 
-    ``redact_literals`` replaces string literals and parameter values with a
-    fixed marker at parse time, so no later report or comparison can leak them.
+    ``redact_literals`` replaces comments, string literals, double-quoted
+    literals (when the statement's ``QUOTED_IDENTIFIER`` is off), and parameter
+    values with a fixed marker at parse time, so no later report or comparison
+    can leak them.
     """
     active = limits or ParseLimits()
     root, detected_name = load_plan_xml(source, limits=active.xml, source_name=source_name)
@@ -432,9 +457,11 @@ def parse_plan(
     for index, statement_element in enumerate(statement_elements, start=1):
         statement_id = _attr_int(statement_element, "StatementId", index) or index
         statement_cost = _attr_float(statement_element, "StatementSubTreeCost", 0.0) or 0.0
+        quoted_identifier = _statement_quoted_identifier(statement_element)
         raw_text = _attr_str(statement_element, "StatementText", "") or ""
         statement_text = truncate(
-            _redact_value(raw_text, redact_literals), active.max_text_chars
+            _redact_value(raw_text, redact_literals, quoted_identifier=quoted_identifier),
+            active.max_text_chars,
         )
         operator_start = len(operators)
         stop_operators = False
@@ -445,7 +472,14 @@ def parse_plan(
                 max_dop = dop if max_dop is None else max(max_dop, dop)
             parameters.extend(_parameters(query_plan, statement_id, redact=redact_literals))
             missing_indexes.extend(_missing_indexes(query_plan))
-            warnings.extend(_warnings(query_plan, statement_id, redact=redact_literals))
+            warnings.extend(
+                _warnings(
+                    query_plan,
+                    statement_id,
+                    redact=redact_literals,
+                    quoted_identifier=quoted_identifier,
+                )
+            )
 
             for rel in _descendants(query_plan, "RelOp"):
                 if len(operators) >= active.max_operators:
@@ -477,7 +511,11 @@ def parse_plan(
                         object_name=object_name,
                         index_name=index_name,
                         child_count=_child_relops(rel),
-                        expressions=_expressions(rel, redact=redact_literals),
+                        expressions=_expressions(
+                            rel,
+                            redact=redact_literals,
+                            quoted_identifier=quoted_identifier,
+                        ),
                         is_lookup=_is_lookup(rel),
                         estimated_rows_read=_attr_float(rel, "EstimatedRowsRead"),
                         table_cardinality=_attr_float(rel, "TableCardinality"),

@@ -143,7 +143,7 @@ def _add_analysis_args(parser: argparse.ArgumentParser, *, fail_on: bool) -> Non
     parser.add_argument(
         "--show-literals",
         action="store_true",
-        help="keep string literals and parameter values in the output (off by default)",
+        help="keep literals, comments, and parameter values in the output (off by default)",
     )
     if fail_on:
         parser.add_argument("--fail-on", choices=("none", *SEVERITIES), default="none")

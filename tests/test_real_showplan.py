@@ -17,7 +17,7 @@ from sql_optimizer_toolkit import __version__
 from sql_optimizer_toolkit.parser import parse_plan
 from sql_optimizer_toolkit.report import build_report, render
 from sql_optimizer_toolkit.rules import RuleConfig, analyze
-from sql_optimizer_toolkit.util import REDACTION_MARKER
+from sql_optimizer_toolkit.util import REDACTION_MARKER, redact_literals
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMESPACE = "http://schemas.microsoft.com/sqlserver/2004/07/showplan"
@@ -81,12 +81,13 @@ def statement(
     text: str = "SELECT 1",
     cost: str = "1.0",
     rows: str = "1",
+    options: str = "",
     plan: str = "",
 ) -> str:
     return (
         f'<StmtSimple StatementCompId="1" StatementEstRows="{rows}" StatementId="{statement_id}"'
         f' StatementOptmLevel="FULL" StatementSubTreeCost="{cost}" StatementText="{text}"'
-        f' StatementType="SELECT">{plan}</StmtSimple>'
+        f' StatementType="SELECT">{options}{plan}</StmtSimple>'
     )
 
 
@@ -364,6 +365,120 @@ def test_show_literals_opt_in_keeps_the_values():
     assert _SECRET in render(report, "markdown")
 
 
+def test_comment_markers_inside_string_literals_do_not_start_comments():
+    text = "SELECT '/* keep */', /* LEAK */ x -- LEAK2\n"
+    assert redact_literals(text) == (
+        f"SELECT {REDACTION_MARKER}, {REDACTION_MARKER} x {REDACTION_MARKER}\n"
+    )
+
+
+def test_nested_block_comments_are_fully_redacted():
+    assert redact_literals("a /* L1 /* L2 */ L3 */ b") == f"a {REDACTION_MARKER} b"
+    plan = wrap(
+        statement(text="SELECT 1 /* outer LEAKOUT /* inner LEAKIN */ tail LEAKTAIL */ AS N")
+    )
+    report = _report(plan)
+    rendered = render(report, "json")
+    for leak in ("LEAKOUT", "LEAKIN", "LEAKTAIL"):
+        assert leak not in rendered
+    assert REDACTION_MARKER in rendered
+
+
+def _comment_plan() -> str:
+    scalar = (
+        "CONVERT_IMPLICIT(nvarchar(50),[dbo].[C].[Name],0)=c.Name "
+        "/* LEAKSBLOCK */ AND 1=1 -- LEAKSLINE&#10;"
+    )
+    body = (
+        '<IndexScan Ordered="false">'
+        '<Object Database="[db]" Schema="[dbo]" Table="[C]" />'
+        f'<Predicate><ScalarOperator ScalarString="{scalar}" /></Predicate>'
+        "</IndexScan>"
+    )
+    return wrap(
+        statement(
+            text=(
+                "SELECT c.Name FROM dbo.C c WHERE c.Name = 'x' /* LEAKBLOCK */ "
+                "AND c.Note = N'y' -- LEAKCMT&#10;"
+            ),
+            plan=query_plan(
+                relops=relop(
+                    node_id=0,
+                    physical="Clustered Index Scan",
+                    logical="Clustered Index Scan",
+                    estimated_rows="1000",
+                    body=body,
+                )
+            ),
+        )
+    )
+
+
+def test_comments_are_redacted_in_statement_text_and_scalar_expressions():
+    report = _report(_comment_plan())
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        for leak in ("LEAKBLOCK", "LEAKCMT", "LEAKSBLOCK", "LEAKSLINE"):
+            assert leak not in rendered
+        assert REDACTION_MARKER in rendered
+    markdown = render(report, "markdown")
+    for leak in ("LEAKSBLOCK", "LEAKSLINE"):
+        assert leak not in markdown
+    assert REDACTION_MARKER in markdown
+
+
+def test_show_literals_opt_in_keeps_comments():
+    report = _report(_comment_plan(), redact=False)
+    assert "LEAKBLOCK" in render(report, "text")
+    assert "LEAKSLINE" in render(report, "markdown")
+
+
+def test_quoted_identifier_false_redacts_double_quoted_values():
+    assert redact_literals('SELECT "LEAKDQ"', quoted_identifier=False) == (
+        f"SELECT {REDACTION_MARKER}"
+    )
+    scalar = 'CONVERT_IMPLICIT(nvarchar(50),[dbo].[C].[Name],0)=&quot;LEAKDQ&quot;'
+    plan = wrap(
+        statement(
+            text="SELECT &quot;LEAKDQ&quot; AS v FROM dbo.C",
+            options='<StatementSetOptions ANSI_NULLS="true" QUOTED_IDENTIFIER="false" />',
+            plan=query_plan(
+                relops=relop(
+                    node_id=0,
+                    physical="Clustered Index Scan",
+                    logical="Clustered Index Scan",
+                    body=(
+                        '<IndexScan Ordered="false">'
+                        '<Object Database="[db]" Schema="[dbo]" Table="[C]" />'
+                        f'<Predicate><ScalarOperator ScalarString="{scalar}" /></Predicate>'
+                        "</IndexScan>"
+                    ),
+                )
+            ),
+        )
+    )
+    report = _report(plan)
+    for output_format in ("text", "json", "markdown"):
+        rendered = render(report, output_format)
+        assert "LEAKDQ" not in rendered
+        assert REDACTION_MARKER in rendered
+    assert "LEAKDQ" in render(_report(plan, redact=False), "text")
+
+
+def test_quoted_identifier_true_or_absent_keeps_double_quoted_identifiers():
+    for options in ("", '<StatementSetOptions QUOTED_IDENTIFIER="true" />'):
+        plan = wrap(
+            statement(
+                text="SELECT &quot;SomeColumn&quot;, &apos;x&apos; FROM dbo.C",
+                options=options,
+            )
+        )
+        text = _report(plan)["statements"][0]["text"]
+        assert '"SomeColumn"' in text
+        assert "'x'" not in text
+        assert REDACTION_MARKER in text
+
+
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "sql_optimizer_toolkit", *args],
@@ -385,6 +500,21 @@ def test_cli_redacts_by_default_and_show_literals_opts_out(tmp_path):
     shown = _run_cli("analyze", str(plan), "--format", "json", "--show-literals")
     assert shown.returncode == 0
     assert _SECRET in shown.stdout
+
+
+def test_cli_redacts_comments_and_show_literals_keeps_them(tmp_path):
+    plan = tmp_path / "comments.sqlplan"
+    plan.write_bytes(
+        wrap(statement(text="SELECT 1 /* LEAKBLOCK */ -- LEAKCMT&#10;")).encode("utf-16")
+    )
+    redacted = _run_cli("analyze", str(plan), "--format", "json")
+    assert redacted.returncode == 0
+    assert "LEAKBLOCK" not in redacted.stdout
+    assert "LEAKCMT" not in redacted.stdout
+    shown = _run_cli("analyze", str(plan), "--format", "json", "--show-literals")
+    assert shown.returncode == 0
+    assert "LEAKBLOCK" in shown.stdout
+    assert "LEAKCMT" in shown.stdout
 
 
 def test_demo_output_never_contains_bundled_literals():

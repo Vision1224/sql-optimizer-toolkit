@@ -9,8 +9,9 @@
 - Compare cardinality per execution instead of comparing total actual rows with a
   per-execution estimate. Parallel operators that ran once use their total rows.
 - Accept UTF-8 files that carry a stale `encoding="utf-16"` declaration.
-- Redact string and Unicode string literals and parameter values in every report
-  by default; add `--show-literals` to opt out.
+- Redact string and Unicode string literals, `--` and nested `/* ... */`
+  comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and
+  parameter values in every report by default; add `--show-literals` to opt out.
 - Convert the bundled baseline demo plan to the real format with
   `RunTimeInformation` counters across four threads.
 

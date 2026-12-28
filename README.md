@@ -66,8 +66,8 @@ sqlopt analyze plan.sqlplan
 sqlopt analyze plan.sqlplan --format json
 sqlopt analyze plan.sqlplan --format markdown --output report.md
 
-# String literals and parameter values are redacted with [redacted] by default.
-# Opt in to printing them (for local debugging only):
+# String literals, comments, and parameter values are redacted with [redacted]
+# by default. Opt in to printing them (for local debugging only):
 sqlopt analyze plan.sqlplan --show-literals
 
 # Gate a CI job on severity
@@ -98,7 +98,7 @@ Exit codes:
 - **JSON** — stable `sqlopt.report/v1` schema, sorted keys, fixed precision.
 - **Markdown** — tables and SQL fences for a PR, wiki, or portfolio page.
 
-All formats redact string and Unicode string literals (`'...'`, `N'...'`) and parameter values with a fixed `[redacted]` marker by default. `--show-literals` opts out.
+All formats redact string and Unicode string literals (`'...'`, `N'...'`), comments (`--` and nested `/* ... */`), and parameter values with a fixed `[redacted]` marker by default. When the statement's `StatementSetOptions` has `QUOTED_IDENTIFIER="false"`, double-quoted values are treated as literals and redacted too; double-quoted identifiers are kept when it is true or absent. `--show-literals` opts out.
 
 The comparison report uses `sqlopt.comparison/v1`. The demo manifest uses `sqlopt.demo/v1` and includes a SHA-256 over the canonical baseline/candidate/comparison payload.
 
@@ -107,7 +107,7 @@ The comparison report uses `sqlopt.comparison/v1`. The demo manifest uses `sqlop
 - No database connection, no SQL execution, no network access.
 - DTD and ENTITY declarations are rejected before parsing; external entities are never resolved.
 - Plan size, XML element count, XML depth, statement count, operator count, text length, finding count, and displayed operators are all bounded.
-- String and Unicode string literals in statement text and expressions, plus compiled and runtime parameter values, are redacted with `[redacted]` by default. `--show-literals` opts out.
+- String and Unicode string literals, comments, double-quoted literals under `QUOTED_IDENTIFIER="false"`, and compiled/runtime parameter values are redacted with `[redacted]` by default. `--show-literals` opts out.
 - Unknown warnings are retained as low-severity findings instead of being silently dropped.
 - Output ordering and float formatting are deterministic; the demo rebuilds its own reports and compares the SHA-256.
 
@@ -139,7 +139,7 @@ sql_optimizer_toolkit/
   report.py        text / JSON / Markdown renderers
   compare.py       baseline-to-candidate comparison
   demo/            bundled synthetic plans and demo builder
-tests/             112 focused regression tests plus 4 installed-CLI tests
+tests/             119 focused regression tests plus 4 installed-CLI tests
 docs/              rule catalog, demo walkthrough, EES evidence
 ```
 
@@ -151,7 +151,7 @@ docs/              rule catalog, demo walkthrough, EES evidence
 - Cardinality checks need actual rows (`ActualRows` or `RunTimeInformation`). Estimated-only plans skip them.
 - Cardinality is compared like for like: observed rows **per execution** against the per-execution `EstimateRows`. The divisor is summed `ActualExecutions`, or 1 when every thread ran the operator once. This avoids false positives on the inner side of a nested loop and on parallel scans.
 - Scan size uses rows read, not output rows: `ActualRowsRead`, else `EstimatedRowsRead`, else `TableCardinality`, else `EstimateRows`.
-- Literal redaction is pattern based, not a SQL parser. It handles `'...'` and `N'...'` with doubled quotes and replaces whole parameter values. An unusual literal form (for example one split by comments) may survive, so treat reports as sensitive and still review them before sharing outside the team.
+- Comments are redacted along with literals. Redaction is pattern based, not a SQL parser: it handles `'...'`, `N'...'`, `--` comments, nested `/* ... */` comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and whole parameter values, but it can miss other forms. Treat reports as sensitive and review them before sharing outside the team.
 - Cardinality mismatch and parameter sensitivity are heuristics, not proof of parameter sniffing.
 - Unknown or vendor-specific warnings become low-severity `plan-warning` findings.
 - Very large plans are truncated by the configured ceilings; this is not a full graphical plan explorer.
