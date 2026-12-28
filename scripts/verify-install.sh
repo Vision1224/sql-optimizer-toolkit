@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd)
 trap 'rm -rf "$tmp"' EXIT
 for name in $(env | cut -d= -f1 | grep '^PIP_'); do
     unset "$name"
@@ -16,8 +17,9 @@ set -- "$tmp"/wheelhouse/*.whl
 test -f "$1"
 python3 -m venv "$tmp/venv"
 "$tmp/venv/bin/python" -m pip install --no-index --disable-pip-version-check --no-deps "$1"
-"$tmp/venv/bin/python" -c 'import pathlib, sys, sql_optimizer_toolkit as m; module = pathlib.Path(m.__file__).resolve(); venv = pathlib.Path(sys.argv[1]).resolve(); source = pathlib.Path(sys.argv[2]).resolve(); assert module.is_relative_to(venv), f"package imported outside venv: {module}"; assert not module.is_relative_to(source), f"package imported from source tree: {module}"' "$tmp/venv" "$PWD/sql_optimizer_toolkit"
+source=$(pwd)/sql_optimizer_toolkit
 cd "$tmp"
+"$tmp/venv/bin/python" -c 'import pathlib, sys, sql_optimizer_toolkit as m; module = pathlib.Path(m.__file__).resolve(); venv = pathlib.Path(sys.argv[1]).resolve(); source = pathlib.Path(sys.argv[2]).resolve(); assert module.is_relative_to(venv), f"package imported outside venv: {module}"; assert not module.is_relative_to(source), f"package imported from source tree: {module}"' "$tmp/venv" "$source"
 "$tmp/venv/bin/sqlopt" --version
 "$tmp/venv/bin/sqlopt" demo --format json > "$tmp/demo.json"
 python3 -c 'import json, sys; m=json.load(open(sys.argv[1])); assert m["verified"] and m["deterministic"]; print("installed demo verified:", m["report_sha256"][:16])' "$tmp/demo.json"

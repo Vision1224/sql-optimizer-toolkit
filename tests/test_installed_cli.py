@@ -16,13 +16,21 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _setuptools_at_least_68() -> bool:
+def _build_backend_prerequisite_error() -> str | None:
     try:
         version = importlib.metadata.version("setuptools")
     except importlib.metadata.PackageNotFoundError:
-        return False
+        return "setuptools>=68 is missing"
     numbers = tuple(int(part) for part in re.match(r"\d+(?:\.\d+)*", version).group().split("."))
-    return numbers >= (68,)
+    if numbers >= (70, 1):
+        return None
+    if numbers >= (68,):
+        try:
+            importlib.metadata.version("wheel")
+        except importlib.metadata.PackageNotFoundError:
+            return "wheel is missing (required with setuptools>=68,<70.1)"
+        return None
+    return f"setuptools>=68 is required; found setuptools {version}"
 
 
 def _run(command: list[str], *, cwd: Path, env=None) -> subprocess.CompletedProcess[str]:
@@ -55,8 +63,9 @@ def _clean_pip_env() -> dict[str, str]:
 
 @pytest.fixture(scope="session")
 def installed_sqlopt(tmp_path_factory):
-    if not _setuptools_at_least_68():
-        pytest.skip("outer interpreter does not have setuptools>=68, required by the build backend")
+    prerequisite_error = _build_backend_prerequisite_error()
+    if prerequisite_error:
+        pytest.skip(f"outer interpreter build backend prerequisite missing: {prerequisite_error}")
 
     tmp = tmp_path_factory.mktemp("sqlopt-wheel")
     outside_cwd = tmp_path_factory.mktemp("sqlopt-installed-cwd")
