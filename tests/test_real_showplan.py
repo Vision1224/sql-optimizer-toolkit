@@ -445,7 +445,7 @@ def test_spill_and_memory_grant_warnings_in_real_placement():
             plan=query_plan(
                 extra=(
                     "<Warnings>"
-                    '<MemoryGrantWarning GrantWarningKind="ExcessiveGrant" RequestedMemory="1024"'
+                    '<MemoryGrantWarning GrantWarningKind="Excessive Grant" RequestedMemory="1024"'
                     ' GrantedMemory="2048" MaxUsedMemory="512" />'
                     "</Warnings>"
                 ),
