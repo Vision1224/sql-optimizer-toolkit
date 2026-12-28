@@ -134,6 +134,7 @@ Limits: `{"max_depth": 256, "max_elements": 200000, "max_file_bytes": 20971520, 
 | Estimated cost | 42.500000 | 3.200000 | down |
 | Statements | 1 | 1 | same |
 | Operators | 4 | 3 | down |
+| Findings | 10 | 2 | down |
 | Critical findings | 0 | 0 | same |
 | High findings | 6 | 0 | down |
 | Medium findings | 2 | 0 | down |
