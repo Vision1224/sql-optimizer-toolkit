@@ -6,9 +6,6 @@
         <StmtSimple StatementCompId="1" StatementEstRows="120" StatementId="1" StatementOptmLevel="FULL" StatementSubTreeCost="3.2" StatementText="SELECT o.OrderId, o.TotalDue FROM Sales.Orders AS o WHERE o.CustomerEmail = @email ORDER BY o.OrderDate DESC" StatementType="SELECT" QueryHash="0x8A1B2C3D4E5F" QueryPlanHash="0x9F8E7D6C5B4A" RetrievedFromCache="false">
           <QueryPlan CachedPlanSize="48" CompileTime="8" CompileCPU="8" CompileMemory="192" DegreeOfParallelism="1" MemoryGrant="4096">
             <MemoryGrantInfo SerialRequiredMemory="1024" SerialDesiredMemory="4096" GrantedMemory="4096" MaxUsedMemory="2048" />
-            <ParameterList>
-              <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
-            </ParameterList>
             <RelOp AvgRowSize="120" EstimateCPU="0.2" EstimateIO="0" EstimateRebinds="0" EstimateRewinds="0" EstimatedExecutionMode="Row" EstimateRows="120" LogicalOp="Inner Join" NodeId="0" Parallel="false" PhysicalOp="Nested Loops" EstimatedTotalSubtreeCost="3.2" ActualRows="120" ActualExecutions="1">
               <NestedLoops Optimized="true">
                 <OuterReferences>
@@ -46,6 +43,9 @@
                 </IndexScan>
               </RelOp>
             </RelOp>
+            <ParameterList>
+              <ColumnReference Column="@email" ParameterDataType="nvarchar(255)" ParameterCompiledValue="'synthetic-user'" />
+            </ParameterList>
           </QueryPlan>
         </StmtSimple>
       </Statements>

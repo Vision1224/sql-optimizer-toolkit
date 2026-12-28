@@ -24,7 +24,7 @@ This walkthrough analyzes two synthetic plans and compares them. It is static es
 | Severity | Code | Statement | Node | Title |
 | --- | --- | ---: | ---: | --- |
 | HIGH | `implicit-conversion` | 1 | 2 | Implicit conversion can block index seeks |
-| HIGH | `memory-grant-warning` | 1 | 0 | Memory grant warning |
+| HIGH | `memory-grant-warning` | 1 | - | Memory grant warning |
 | HIGH | `missing-index` | - | - | Missing index on SalesDB.Sales.Orders |
 | HIGH | `table-scan-large` | 1 | 2 | Large scan on SalesDB.Sales.Orders |
 | HIGH | `table-scan-large` | 1 | 3 | Large scan on SalesDB.Sales.OrderLines |
@@ -38,17 +38,17 @@ This walkthrough analyzes two synthetic plans and compares them. It is static es
 
 - **HIGH / implicit-conversion**: Seek Plan. Expression: CONVERT_IMPLICIT(nvarchar(255),[SalesDB].[Sales].[Orders].[CustomerEmail] as [o].[CustomerEmail],0)=[@email]
   - Recommendation: Align parameter and column data types, or change the predicate so the column side is not converted.
-- **HIGH / memory-grant-warning**: MemoryGrantWarning: GrantWarningKind=ExcessiveGrant, GrantedMemory=204800, MaxUsedMemory=98304, RequestedMemory=102400
+- **HIGH / memory-grant-warning**: MemoryGrantWarning: GrantWarningKind=Excessive Grant, GrantedMemory=204800, MaxUsedMemory=98304, RequestedMemory=102400
   - Recommendation: Review the memory grant, row-size estimates, and concurrency.
 - **HIGH / missing-index**: Impact 68.42%; key columns: CustomerEmail, OrderDate; included columns: CustomerId, TotalDue.
   - Recommendation: CREATE NONCLUSTERED INDEX [IX_Orders_43ea1782] ON [SalesDB].[Sales].[Orders] ([CustomerEmail], [OrderDate]) INCLUDE ([CustomerId], [TotalDue]);
-- **HIGH / table-scan-large**: Clustered Index Scan estimates 500000 rows and consumes 70.59% of statement cost.
+- **HIGH / table-scan-large**: Clustered Index Scan reads 500000 rows (output estimate 500000) and consumes 70.59% of statement cost.
   - Recommendation: Check for a missing or unused predicate/index; verify statistics and consider a covering index.
-- **HIGH / table-scan-large**: Index Scan estimates 120000 rows and consumes 18.82% of statement cost.
+- **HIGH / table-scan-large**: Index Scan reads 120000 rows (output estimate 120000) and consumes 18.82% of statement cost.
   - Recommendation: Check for a missing or unused predicate/index; verify statistics and consider a covering index.
-- **HIGH / tempdb-spill**: SortSpillDetails, SpillToTempDb reported: SortSpillDetails(GrantedMemoryKb=102400, UsedMemoryKb=98304, WritesToTempDb=1); SpillToTempDb(SpilledBytes=10485760, SpilledCompares=0, SpilledRows=120000)
+- **HIGH / tempdb-spill**: SortSpillDetails, SpillToTempDb reported: SortSpillDetails(GrantedMemoryKb=102400, ReadsFromTempDb=0, UsedMemoryKb=98304, WritesToTempDb=1); SpillToTempDb(SpillLevel=1, SpilledThreadCount=4)
   - Recommendation: Reduce the row size or row count entering the operator, update statistics, and review memory-grant feedback.
-- **MEDIUM / cardinality-mismatch**: Clustered Index Scan estimated 500000 rows but observed 5000.
+- **MEDIUM / cardinality-mismatch**: Clustered Index Scan estimated 500000 rows per execution but observed 5000 per execution (5000 over 1 executions).
   - Recommendation: Update statistics, check for parameter-sensitive predicates, and validate with representative parameter values.
 - **MEDIUM / optimizer-timeout**: StatementOptmEarlyAbortReason=TimeOut; the chosen plan may be suboptimal.
   - Recommendation: Simplify the query, update statistics, or raise the optimization time budget.

@@ -111,7 +111,13 @@ class OperatorInfo:
     object_name: str | None
     index_name: str | None
     child_count: int
+    max_executions: float | None = None
     expressions: tuple[str, ...] = ()
+    is_lookup: bool = False
+    estimated_rows_read: float | None = None
+    table_cardinality: float | None = None
+    actual_rows_read: float | None = None
+    udf_functions: tuple[str, ...] = ()
 
     def to_canonical(self) -> dict[str, Any]:
         return {
@@ -131,6 +137,11 @@ class OperatorInfo:
             "object_name": self.object_name,
             "index_name": self.index_name,
             "expressions": list(self.expressions),
+            "is_lookup": self.is_lookup,
+            "estimated_rows_read": self.estimated_rows_read,
+            "table_cardinality": self.table_cardinality,
+            "actual_rows_read": self.actual_rows_read,
+            "udf_functions": list(self.udf_functions),
         }
 
 
@@ -183,6 +194,7 @@ class ParameterInfo:
     name: str
     data_type: str | None
     compiled_value: str | None
+    runtime_value: str | None = None
 
     def to_canonical(self) -> dict[str, Any]:
         return {
@@ -190,6 +202,7 @@ class ParameterInfo:
             "name": self.name,
             "data_type": self.data_type,
             "compiled_value": self.compiled_value,
+            "runtime_value": self.runtime_value,
         }
 
 
@@ -204,6 +217,7 @@ class ParsedPlan:
     degree_of_parallelism: int | None
     total_estimated_cost: float
     truncated: bool
+    literals_redacted: bool = True
 
 
 @dataclass(frozen=True, slots=True)

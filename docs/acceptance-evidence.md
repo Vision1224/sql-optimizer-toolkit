@@ -52,15 +52,16 @@ are development/build tools only.
 
 ```text
 $ python3 -m pytest
-........................................................................ [ 87%]
-..........                                                               [100%]
-89 passed (about 4.4s on the verification host)
+........................................................................ [ 64%]
+.......................................                                  [100%]
+116 passed (about 4.7s on the verification host)
 ```
 
 | Area | Tests | Boundary exercised |
 | --- | ---: | --- |
 | XML safety and bounds | 13 | DTD/ENTITY rejection, size/depth/element ceilings, root validation |
 | Parser | 15 | statements, operators, warnings, missing indexes, actual rows, truncation |
+| Real-format ShowPlan | 27 | Warnings attributes, `IndexScan Lookup`, per-execution cardinality, `UserDefinedFunction`, rows read, literal redaction, UTF-16 BOM, mislabeled encoding declarations, plan-level warnings, multi-thread counters, `StmtCond`/`StmtCursor` |
 | Rules | 15 | every rule family, thresholds, deduplication, ordering, metrics |
 | Reports | 7 | JSON schema, text, Markdown, top-N, determinism |
 | Comparison | 7 | improved/regressed/unchanged, threshold, rendering |
@@ -89,9 +90,9 @@ The bundled plans are synthetic and contain no production or customer data:
 
 | Plan | Purpose |
 | --- | --- |
-| `orders_baseline.sqlplan` | Parallel sort spill, large scans, missing index, implicit conversion, excessive memory grant, cardinality mismatch, optimizer timeout. |
+| `orders_baseline.sqlplan` | Real-format plan with the showplan namespace and `RunTimeInformation` counters spread over four threads: parallel sort spill, large scans, missing index, implicit conversion, excessive memory grant, cardinality mismatch, optimizer timeout. |
 | `orders_optimized.sqlplan` | Seek-based candidate with no high-severity findings. |
-| `checkout_actual.sqlplan` | Actual plan with a hot key lookup, 25,000x cardinality mismatch, and compiled parameter value. |
+| `checkout_actual.sqlplan` | Sample-form actual plan with a hot key lookup and two genuine per-execution cardinality mismatches. |
 
 Baseline analysis:
 
@@ -115,6 +116,10 @@ The report includes:
 [HIGH] implicit-conversion - Implicit conversion can block index seeks
 [MEDIUM] cardinality-mismatch - Cardinality estimate off by 100.0x
 ```
+
+The cardinality finding compares rows per execution, for example
+`Clustered Index Scan estimated 500000 rows per execution but observed 5000 per
+execution (5000 over 1 executions)`.
 
 Actual-plan analysis:
 
@@ -140,7 +145,7 @@ verdict:      improved
 delta:        -92.47%
 baseline:     cost=42.5, 6 high, 2 medium, 2 info
 candidate:    cost=3.2, 0 high, 0 medium, 2 info
-sha256:       c73c45032d75411378e48c4dc94835896fb2621514360e19f0dc1254a321fa8f
+sha256:       4304e16d13489da5e4c95148e16cc96eb92286e8eea82759d36d39662c9dc601
 deterministic: true
 verified:      true
 ```
@@ -161,7 +166,7 @@ Both runs produce identical output. `docs/demo.md` is generated with
 ```text
 $ ./scripts/verify-install.sh
 sqlopt 0.1.0rc1
-installed demo verified: c73c45032d754113
+installed demo verified: 4304e16d13489da5
 installed analyze OK: 6 high findings
 clean install OK
 ```
@@ -182,10 +187,11 @@ than source-tree fixtures.
 | Bounded file, elements, depth | `XmlLimits`; tests for `plan_too_large`, `plan_too_complex`, `plan_too_deep`. |
 | Bounded statements, operators, text, findings | `ParseLimits`, `RuleConfig.max_findings`; truncation tests. |
 | Unknown warnings are not dropped | `plan-warning` rule; `tests/test_rules.py`. |
+| Literals and parameter values do not leak | Parser redacts `'...'`/`N'...'` and parameter values with `[redacted]`; `--show-literals` opts out; `tests/test_real_showplan.py` checks text, JSON, Markdown, CLI, and demo. |
 | Deterministic output | Sorted findings/operators/keys; fixed float formatting; demo SHA-256 rebuilt and compared. |
 | Installed CLI is really installed | `tests/test_installed_cli.py` session fixture builds a venv and runs `bin/sqlopt`. |
 | Synthetic fixtures only | `orders_*` and `checkout_actual` plans use invented names and values. |
-| No publication or spending | All work is local on `feat/oh16-release-readiness`; no push, PR, release, package upload, or paid service was used. |
+| No publication or spending | The real-format remediation is delivered on `openhands/real-showplan-format`; no pull request, release, package upload, or paid service was used. |
 
 ## 7. EES mapping
 
@@ -200,6 +206,7 @@ than source-tree fixtures.
 Documented in [README.md](../README.md#limitations) and
 [execution-plan-analysis.md](execution-plan-analysis.md). The short version:
 static estimates only; ShowPlan XML only; missing-index DDL is advisory;
-cardinality and parameter findings are heuristics; large plans are truncated;
-reports can contain SQL text and compiled parameter values and must be handled
-as sensitive.
+cardinality is compared per execution and remains a heuristic; large plans are
+truncated; literal redaction is pattern based, so identifiers and unusual
+literal forms can still leak and reports must be reviewed before external
+sharing.

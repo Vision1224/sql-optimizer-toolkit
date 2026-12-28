@@ -15,11 +15,15 @@ from .model import (
     StatementInfo,
     WarningInfo,
 )
-from .util import quote_ident, strip_ident, truncate
+from .util import REDACTION_MARKER, quote_ident, redact_literals, strip_ident, truncate
 from .xmlsafe import PlanError, XmlLimits, load_plan_xml, local_name
 
 _MAX_EXPRESSIONS = 10
 _MAX_EXPRESSION_CHARS = 1_000
+_STATEMENT_TAGS = ("StmtSimple", "StmtCond", "StmtCursor", "StmtReceive")
+_BOOLEAN_WARNING_ATTRS = frozenset(
+    {"NoJoinPredicate", "SpatialGuess", "UnmatchedIndexes", "FullUpdateForOnlineIndexBuild"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +52,24 @@ def _first_child(element: ET.Element, name: str) -> ET.Element | None:
 
 def _descendants(element: ET.Element, name: str) -> list[ET.Element]:
     return [node for node in element.iter() if local_name(node.tag) == name]
+
+
+def _child_relops(rel: ET.Element) -> int:
+    """Count direct child RelOps under either layout.
+
+    Real plans nest children inside the operator element (``Sort/RelOp``), while
+    the older sample form puts them beside it. RelOps below a child are not
+    counted here.
+    """
+    count = 0
+    stack = list(rel)
+    while stack:
+        node = stack.pop()
+        if local_name(node.tag) == "RelOp":
+            count += 1
+            continue
+        stack.extend(node)
+    return count
 
 
 def _own_descendants(element: ET.Element, name: str) -> list[ET.Element]:
@@ -94,32 +116,110 @@ def _attr_bool(element: ET.Element, name: str) -> bool:
     return raw in {"1", "true", "yes"}
 
 
-def _run_time_totals(rel: ET.Element) -> tuple[float | None, float | None]:
+def _run_time_totals(
+    rel: ET.Element,
+) -> tuple[float | None, float | None, float | None, float | None]:
     container = _first_child(rel, "RunTimeInformation")
     if container is None:
-        return None, None
+        return None, None, None, None
     rows = 0.0
     executions = 0.0
+    rows_read = 0.0
+    max_executions: float | None = None
     found = False
+    found_read = False
     for counter in _children(container, "RunTimeCountersPerThread"):
         found = True
         rows += _attr_float(counter, "ActualRows", 0.0) or 0.0
-        executions += _attr_float(counter, "ActualExecutions", 0.0) or 0.0
+        per_thread = _attr_float(counter, "ActualExecutions", 0.0) or 0.0
+        executions += per_thread
+        max_executions = max(max_executions or 0.0, per_thread)
+        read = _attr_float(counter, "ActualRowsRead")
+        if read is not None:
+            found_read = True
+            rows_read += read
     if not found:
-        return None, None
-    return rows, executions
+        return None, None, None, None
+    return rows, executions, (rows_read if found_read else None), max_executions
 
 
-def _actuals(rel: ET.Element) -> tuple[float | None, float | None]:
+def _actuals(
+    rel: ET.Element,
+) -> tuple[float | None, float | None, float | None, float | None]:
     actual_rows = _attr_float(rel, "ActualRows")
     actual_executions = _attr_float(rel, "ActualExecutions")
-    if actual_rows is None or actual_executions is None:
-        rows, executions = _run_time_totals(rel)
+    actual_rows_read = _attr_float(rel, "ActualRowsRead")
+    max_executions = actual_executions
+    if actual_rows is None or actual_executions is None or actual_rows_read is None:
+        rows, executions, rows_read, thread_executions = _run_time_totals(rel)
         if actual_rows is None:
             actual_rows = rows
         if actual_executions is None:
             actual_executions = executions
-    return actual_rows, actual_executions
+        if actual_rows_read is None:
+            actual_rows_read = rows_read
+        if thread_executions is not None:
+            max_executions = thread_executions
+    return actual_rows, actual_executions, actual_rows_read, max_executions
+
+
+def _truthy(raw: str | None) -> bool:
+    return (raw or "").strip().lower() in {"1", "true", "yes"}
+
+
+def _redact_value(value: str, redact: bool) -> str:
+    return redact_literals(value) if redact else value
+
+
+def _redact_parameter(value: str | None, redact: bool) -> str | None:
+    if value is None:
+        return None
+    return REDACTION_MARKER if redact else value
+
+
+def _is_lookup(rel: ET.Element) -> bool:
+    for container_name in ("IndexScan", "TableScan"):
+        container = _first_child(rel, container_name)
+        if container is not None and _attr_bool(container, "Lookup"):
+            return True
+    return False
+
+
+def _udf_functions(rel: ET.Element) -> tuple[str, ...]:
+    values: list[str] = []
+    for node in _own_descendants(rel, "UserDefinedFunction"):
+        name = _attr_str(node, "FunctionName")
+        if name and name not in values:
+            values.append(name)
+    return tuple(values)
+
+
+def _statement_query_plans(element: ET.Element) -> list[ET.Element]:
+    """Query plans owned by a statement element.
+
+    ``StmtCond`` keeps its condition plan in ``Condition`` and the branch
+    statements are visited as their own statements. Cursor and receive
+    statements keep plans under one or more ``Operation`` elements.
+    """
+    tag = local_name(element.tag)
+    if tag == "StmtSimple":
+        plan = _first_child(element, "QueryPlan")
+        return [plan] if plan is not None else []
+    if tag == "StmtCond":
+        condition = _first_child(element, "Condition")
+        plan = _first_child(condition, "QueryPlan") if condition is not None else None
+        return [plan] if plan is not None else []
+    if tag in ("StmtCursor", "StmtReceive"):
+        container = _first_child(element, "CursorPlan" if tag == "StmtCursor" else "ReceivePlan")
+        if container is None:
+            return []
+        plans: list[ET.Element] = []
+        for operation in _children(container, "Operation"):
+            plan = _first_child(operation, "QueryPlan")
+            if plan is not None:
+                plans.append(plan)
+        return plans
+    return []
 
 
 def _object_reference(rel: ET.Element) -> tuple[str | None, str | None]:
@@ -143,14 +243,14 @@ def _object_reference(rel: ET.Element) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _expressions(rel: ET.Element) -> tuple[str, ...]:
+def _expressions(rel: ET.Element, redact: bool = True) -> tuple[str, ...]:
     seen: set[str] = set()
     values: list[str] = []
     for scalar in _own_descendants(rel, "ScalarOperator"):
         raw = _attr_str(scalar, "ScalarString")
         if not raw:
             continue
-        text = truncate(raw.strip(), _MAX_EXPRESSION_CHARS)
+        text = truncate(_redact_value(raw.strip(), redact), _MAX_EXPRESSION_CHARS)
         if text and text not in seen:
             seen.add(text)
             values.append(text)
@@ -224,25 +324,35 @@ def _missing_indexes(query_plan: ET.Element) -> tuple[MissingIndex, ...]:
     return tuple(sorted(found.values(), key=lambda item: (-item.impact, item.database, item.schema, item.table)))
 
 
-def _parameters(query_plan: ET.Element, statement_id: int) -> list[ParameterInfo]:
+def _parameters(query_plan: ET.Element, statement_id: int, *, redact: bool) -> list[ParameterInfo]:
     found: dict[tuple[object, ...], ParameterInfo] = {}
     for column in _descendants(query_plan, "ColumnReference"):
         data_type = _attr_str(column, "ParameterDataType")
         if not data_type:
             continue
         name = _attr_str(column, "Column", "") or ""
-        compiled = _attr_str(column, "ParameterCompiledValue") or _attr_str(column, "ParameterRuntimeValue")
-        key = (name, data_type, compiled)
+        compiled = _redact_parameter(_attr_str(column, "ParameterCompiledValue"), redact)
+        runtime = _redact_parameter(_attr_str(column, "ParameterRuntimeValue"), redact)
+        key = (name, data_type, compiled, runtime)
         found[key] = ParameterInfo(
             statement_id=statement_id,
             name=name,
             data_type=data_type,
             compiled_value=compiled,
+            runtime_value=runtime,
         )
-    return sorted(found.values(), key=lambda item: (item.name, item.data_type or "", item.compiled_value or ""))
+    return sorted(
+        found.values(),
+        key=lambda item: (
+            item.name,
+            item.data_type or "",
+            item.compiled_value or "",
+            item.runtime_value or "",
+        ),
+    )
 
 
-def _warnings(query_plan: ET.Element, statement_id: int) -> list[WarningInfo]:
+def _warnings(query_plan: ET.Element, statement_id: int, *, redact: bool) -> list[WarningInfo]:
     found: dict[tuple[object, ...], WarningInfo] = {}
     containers: list[tuple[ET.Element, int | None]] = []
     for rel in _descendants(query_plan, "RelOp"):
@@ -251,19 +361,39 @@ def _warnings(query_plan: ET.Element, statement_id: int) -> list[WarningInfo]:
             containers.append((container, node_id))
     for container in _children(query_plan, "Warnings"):
         containers.append((container, None))
+
+    def add(node_id: int | None, kind: str, attributes: dict[str, str]) -> None:
+        key = (node_id, kind, tuple(sorted(attributes.items())))
+        found[key] = WarningInfo(
+            statement_id=statement_id,
+            node_id=node_id,
+            kind=kind,
+            attributes=attributes,
+        )
+
     for container, node_id in containers:
-        for node in container.iter():
-            if node is container:
-                continue
+        # Real plans put NoJoinPredicate (and a few others) on the element.
+        for name, value in sorted(container.attrib.items()):
+            if name in _BOOLEAN_WARNING_ATTRS and _truthy(value):
+                add(node_id, name, {name: value})
+        # Warning elements are direct children; only ColumnsWithNoStatistics nests
+        # ColumnReference children, which must not become warnings of their own.
+        for node in list(container):
             kind = local_name(node.tag)
-            attributes = {key: value for key, value in sorted(node.attrib.items())}
-            key = (node_id, kind, tuple(attributes.items()))
-            found[key] = WarningInfo(
-                statement_id=statement_id,
-                node_id=node_id,
-                kind=kind,
-                attributes=attributes,
-            )
+            attributes = {
+                key: _redact_value(value, redact) for key, value in sorted(node.attrib.items())
+            }
+            add(node_id, kind, attributes)
+
+    # Query-plan level <UnmatchedIndexes> is a sibling of <Warnings>, not a warning.
+    for container in _children(query_plan, "UnmatchedIndexes"):
+        for obj in _descendants(container, "Object"):
+            attributes = {
+                key: _redact_value(value, redact)
+                for key, value in sorted(obj.attrib.items())
+                if value
+            }
+            add(None, "UnmatchedIndexes", attributes)
     return list(found.values())
 
 
@@ -272,14 +402,21 @@ def parse_plan(
     *,
     limits: ParseLimits | None = None,
     source_name: str | None = None,
+    redact_literals: bool = True,
 ) -> ParsedPlan:
-    """Parse a ShowPlan XML document into bounded, deterministic facts."""
+    """Parse a ShowPlan XML document into bounded, deterministic facts.
+
+    ``redact_literals`` replaces string literals and parameter values with a
+    fixed marker at parse time, so no later report or comparison can leak them.
+    """
     active = limits or ParseLimits()
     root, detected_name = load_plan_xml(source, limits=active.xml, source_name=source_name)
 
-    statement_elements = [element for element in root.iter() if local_name(element.tag) == "StmtSimple"]
+    statement_elements = [
+        element for element in root.iter() if local_name(element.tag) in _STATEMENT_TAGS
+    ]
     if not statement_elements:
-        raise PlanError("no_statements", "plan contains no StmtSimple statements")
+        raise PlanError("no_statements", "plan contains no supported statements")
     truncated = False
     if len(statement_elements) > active.max_statements:
         statement_elements = statement_elements[: active.max_statements]
@@ -295,26 +432,31 @@ def parse_plan(
     for index, statement_element in enumerate(statement_elements, start=1):
         statement_id = _attr_int(statement_element, "StatementId", index) or index
         statement_cost = _attr_float(statement_element, "StatementSubTreeCost", 0.0) or 0.0
-        statement_text = truncate(_attr_str(statement_element, "StatementText", "") or "", active.max_text_chars)
-        query_plan = _first_child(statement_element, "QueryPlan")
+        raw_text = _attr_str(statement_element, "StatementText", "") or ""
+        statement_text = truncate(
+            _redact_value(raw_text, redact_literals), active.max_text_chars
+        )
+        operator_start = len(operators)
+        stop_operators = False
 
-        if query_plan is not None:
+        for query_plan in _statement_query_plans(statement_element):
             dop = _attr_int(query_plan, "DegreeOfParallelism")
             if dop is not None:
                 max_dop = dop if max_dop is None else max(max_dop, dop)
-            parameters.extend(_parameters(query_plan, statement_id))
+            parameters.extend(_parameters(query_plan, statement_id, redact=redact_literals))
             missing_indexes.extend(_missing_indexes(query_plan))
-            warnings.extend(_warnings(query_plan, statement_id))
+            warnings.extend(_warnings(query_plan, statement_id, redact=redact_literals))
 
             for rel in _descendants(query_plan, "RelOp"):
                 if len(operators) >= active.max_operators:
                     truncated = True
+                    stop_operators = True
                     break
                 subtree_cost = _attr_float(rel, "EstimatedTotalSubtreeCost")
                 cost_percent = None
                 if subtree_cost is not None and statement_cost > 0:
                     cost_percent = (subtree_cost / statement_cost) * 100.0
-                actual_rows, actual_executions = _actuals(rel)
+                actual_rows, actual_executions, actual_rows_read, max_executions = _actuals(rel)
                 object_name, index_name = _object_reference(rel)
                 operators.append(
                     OperatorInfo(
@@ -330,13 +472,21 @@ def parse_plan(
                         parallel=_attr_bool(rel, "Parallel"),
                         actual_rows=actual_rows,
                         actual_executions=actual_executions,
+                        max_executions=max_executions,
                         cost_percent=cost_percent,
                         object_name=object_name,
                         index_name=index_name,
-                        child_count=len(_children(rel, "RelOp")),
-                        expressions=_expressions(rel),
+                        child_count=_child_relops(rel),
+                        expressions=_expressions(rel, redact=redact_literals),
+                        is_lookup=_is_lookup(rel),
+                        estimated_rows_read=_attr_float(rel, "EstimatedRowsRead"),
+                        table_cardinality=_attr_float(rel, "TableCardinality"),
+                        actual_rows_read=actual_rows_read,
+                        udf_functions=_udf_functions(rel),
                     )
                 )
+            if stop_operators:
+                break
 
         statements.append(
             StatementInfo(
@@ -349,7 +499,7 @@ def parse_plan(
                 early_abort_reason=_attr_str(statement_element, "StatementOptmEarlyAbortReason"),
                 query_hash=_attr_str(statement_element, "QueryHash"),
                 plan_hash=_attr_str(statement_element, "QueryPlanHash"),
-                operator_count=sum(1 for operator in operators if operator.statement_id == statement_id),
+                operator_count=len(operators) - operator_start,
             )
         )
 
@@ -373,7 +523,9 @@ def parse_plan(
 
     deduped_parameters: dict[tuple[object, ...], ParameterInfo] = {}
     for item in parameters:
-        deduped_parameters[(item.statement_id, item.name, item.data_type, item.compiled_value)] = item
+        deduped_parameters[
+            (item.statement_id, item.name, item.data_type, item.compiled_value, item.runtime_value)
+        ] = item
 
     deduped_warnings: dict[tuple[object, ...], WarningInfo] = {}
     for item in warnings:
@@ -398,4 +550,5 @@ def parse_plan(
         degree_of_parallelism=max_dop,
         total_estimated_cost=total_cost,
         truncated=truncated,
+        literals_redacted=redact_literals,
     )

@@ -43,16 +43,16 @@ It is intentionally static and offline: no connection strings, no credentials, n
 
 | Finding | Severity | Signal |
 | --- | --- | --- |
-| `no-join-predicate` | critical | Plan contains `NoJoinPredicate` (likely accidental cross join). |
+| `no-join-predicate` | critical | `NoJoinPredicate="true"` on `<Warnings>` (real plans use the attribute; the element form is also read). |
 | `missing-index` | high / medium / low | `MissingIndexes` impact and columns; emits `CREATE NONCLUSTERED INDEX` DDL. |
-| `table-scan-large` | high | Scan estimates at least `--large-scan-rows` rows (default 10,000). |
+| `table-scan-large` | high | Scan reads at least `--large-scan-rows` rows (default 10,000), using `EstimatedRowsRead`, `TableCardinality`, `EstimateRows`, or `ActualRowsRead`. |
 | `tempdb-spill` | high | `SpillToTempDb`, `SortSpillDetails`, or `HashSpillDetails`. |
 | `implicit-conversion` | high | `PlanAffectingConvert` or `CONVERT_IMPLICIT` in a predicate. |
-| `memory-grant-warning` | high | `MemoryGrantWarning`. |
-| `key-lookup-hot` | medium | Key/RID lookup observes at least `--key-lookup-rows` rows (default 1,000). |
-| `cardinality-mismatch` | medium | Leaf operator estimate is off by at least `--cardinality-factor` (default 10x). |
-| `scalar-udf` | medium | `User Defined Function` operator. |
-| `unmatched-index` | medium | `UnmatchedIndexes` warning. |
+| `memory-grant-warning` | high | `MemoryGrantWarning`, at operator or plan level. |
+| `key-lookup-hot` | medium | `IndexScan`/`TableScan` `Lookup="true"` or a Key/RID lookup observes at least `--key-lookup-rows` rows (default 1,000). |
+| `cardinality-mismatch` | medium | Leaf rows per execution are off by at least `--cardinality-factor` (default 10x) from `EstimateRows`. A parallel operator that ran once is compared using its total rows. |
+| `scalar-udf` | medium | `User Defined Function` operator, or a `<UserDefinedFunction>` inside a Compute Scalar. |
+| `unmatched-index` | medium | `UnmatchedIndexes` warning attribute or query-plan element. |
 | `optimizer-timeout` | medium | `StatementOptmEarlyAbortReason=TimeOut`. |
 | `parameterized-plan` | info | Plan was compiled with parameter values; validate with representative values. |
 | `cost-hotspot` | info | Operator dominates statement estimated cost. |
@@ -65,6 +65,10 @@ It is intentionally static and offline: no connection strings, no credentials, n
 sqlopt analyze plan.sqlplan
 sqlopt analyze plan.sqlplan --format json
 sqlopt analyze plan.sqlplan --format markdown --output report.md
+
+# String literals and parameter values are redacted with [redacted] by default.
+# Opt in to printing them (for local debugging only):
+sqlopt analyze plan.sqlplan --show-literals
 
 # Gate a CI job on severity
 sqlopt analyze plan.sqlplan --fail-on high      # exit 3 when a high/critical finding exists
@@ -94,6 +98,8 @@ Exit codes:
 - **JSON** — stable `sqlopt.report/v1` schema, sorted keys, fixed precision.
 - **Markdown** — tables and SQL fences for a PR, wiki, or portfolio page.
 
+All formats redact string and Unicode string literals (`'...'`, `N'...'`) and parameter values with a fixed `[redacted]` marker by default. `--show-literals` opts out.
+
 The comparison report uses `sqlopt.comparison/v1`. The demo manifest uses `sqlopt.demo/v1` and includes a SHA-256 over the canonical baseline/candidate/comparison payload.
 
 ## Safety and bounded resources
@@ -101,6 +107,7 @@ The comparison report uses `sqlopt.comparison/v1`. The demo manifest uses `sqlop
 - No database connection, no SQL execution, no network access.
 - DTD and ENTITY declarations are rejected before parsing; external entities are never resolved.
 - Plan size, XML element count, XML depth, statement count, operator count, text length, finding count, and displayed operators are all bounded.
+- String and Unicode string literals in statement text and expressions, plus compiled and runtime parameter values, are redacted with `[redacted]` by default. `--show-literals` opts out.
 - Unknown warnings are retained as low-severity findings instead of being silently dropped.
 - Output ordering and float formatting are deterministic; the demo rebuilds its own reports and compares the SHA-256.
 
@@ -132,7 +139,7 @@ sql_optimizer_toolkit/
   report.py        text / JSON / Markdown renderers
   compare.py       baseline-to-candidate comparison
   demo/            bundled synthetic plans and demo builder
-tests/             89 focused regression tests
+tests/             112 focused regression tests plus 4 installed-CLI tests
 docs/              rule catalog, demo walkthrough, EES evidence
 ```
 
@@ -142,10 +149,12 @@ docs/              rule catalog, demo walkthrough, EES evidence
 - ShowPlan XML only. Query Store DMVs, Extended Events, and live plan caches are out of scope.
 - Missing-index DDL is a starting point. Review write cost, existing indexes, filtered predicates, and included columns before deploying it.
 - Cardinality checks need actual rows (`ActualRows` or `RunTimeInformation`). Estimated-only plans skip them.
+- Cardinality is compared like for like: observed rows **per execution** against the per-execution `EstimateRows`. The divisor is summed `ActualExecutions`, or 1 when every thread ran the operator once. This avoids false positives on the inner side of a nested loop and on parallel scans.
+- Scan size uses rows read, not output rows: `ActualRowsRead`, else `EstimatedRowsRead`, else `TableCardinality`, else `EstimateRows`.
+- Literal redaction is pattern based, not a SQL parser. It handles `'...'` and `N'...'` with doubled quotes and replaces whole parameter values. An unusual literal form (for example one split by comments) may survive, so treat reports as sensitive and still review them before sharing outside the team.
 - Cardinality mismatch and parameter sensitivity are heuristics, not proof of parameter sniffing.
 - Unknown or vendor-specific warnings become low-severity `plan-warning` findings.
 - Very large plans are truncated by the configured ceilings; this is not a full graphical plan explorer.
-- Execution plans can contain SQL text and compiled parameter values. Treat generated reports as sensitive and redact before sharing outside the team.
 - UTF-8 and UTF-16 ShowPlan XML are accepted; malformed numeric attributes are ignored rather than guessed.
 
 ## License

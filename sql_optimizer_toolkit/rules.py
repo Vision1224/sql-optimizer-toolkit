@@ -129,6 +129,21 @@ def _warning_findings(warnings: tuple[WarningInfo, ...]) -> list[Finding]:
     return findings
 
 
+def _rows_read(operator: OperatorInfo) -> float | None:
+    """Rows the scan reads: ActualRowsRead, else EstimatedRowsRead/TableCardinality/EstimateRows.
+
+    A pushed-down predicate can leave ``EstimateRows`` small while the scan still
+    reads the whole table, so rows read is the honest signal for scan size.
+    """
+    if operator.actual_rows_read is not None:
+        return operator.actual_rows_read
+    for value in (operator.estimated_rows_read, operator.table_cardinality,
+                  operator.estimated_rows):
+        if value is not None:
+            return value
+    return None
+
+
 def _operator_findings(parsed: ParsedPlan, config: RuleConfig) -> list[Finding]:
     findings: list[Finding] = []
     conversion_nodes = {
@@ -137,25 +152,33 @@ def _operator_findings(parsed: ParsedPlan, config: RuleConfig) -> list[Finding]:
     }
     for operator in parsed.operators:
         label = operator.object_name or operator.index_name or operator.physical_op
+        rows_read = _rows_read(operator)
         if (
             operator.physical_op in SCAN_OPERATORS
-            and operator.estimated_rows is not None
-            and operator.estimated_rows >= config.large_scan_rows
+            and not operator.is_lookup
+            and rows_read is not None
+            and rows_read >= config.large_scan_rows
         ):
             findings.append(Finding(
                     code="table-scan-large", severity="high", title=f"Large scan on {label}",
-                    detail=(f"{operator.physical_op} estimates "
-                            f"{format_float(operator.estimated_rows, 0)} rows and consumes "
-                            f"{format_float(operator.cost_percent, 2)}% of statement cost."),
+                    detail=(f"{operator.physical_op} reads {format_float(rows_read, 0)} rows "
+                            f"(output estimate {format_float(operator.estimated_rows, 0)}) "
+                            f"and consumes {format_float(operator.cost_percent, 2)}% "
+                            "of statement cost."),
                     recommendation=("Check for a missing or unused predicate/index; verify statistics "
                                     "and consider a covering index."),
                     statement_id=operator.statement_id, node_id=operator.node_id,
                     evidence={"physical_op": operator.physical_op,
+                              "rows_read": rows_read,
                               "estimated_rows": operator.estimated_rows,
+                              "estimated_rows_read": operator.estimated_rows_read,
+                              "table_cardinality": operator.table_cardinality,
+                              "actual_rows_read": operator.actual_rows_read,
                               "object": operator.object_name, "index": operator.index_name,
                               "cost_percent": operator.cost_percent},
                 ))
-        if operator.physical_op in KEY_LOOKUP_OPERATORS:
+        is_lookup = operator.is_lookup or operator.physical_op in KEY_LOOKUP_OPERATORS
+        if is_lookup:
             observed = max(operator.estimated_rows or 0.0, operator.actual_rows or 0.0)
             if observed >= config.key_lookup_rows:
                 findings.append(Finding(
@@ -168,34 +191,50 @@ def _operator_findings(parsed: ParsedPlan, config: RuleConfig) -> list[Finding]:
                               "estimated_rows": operator.estimated_rows,
                               "actual_rows": operator.actual_rows,
                               "actual_executions": operator.actual_executions,
+                              "is_lookup": operator.is_lookup,
                               "object": operator.object_name, "index": operator.index_name},
                 ))
         if (operator.child_count == 0 and operator.actual_rows is not None
-                and operator.estimated_rows is not None and operator.estimated_rows > 0
-                and operator.actual_rows >= config.cardinality_min_actual):
-            ratio = max(operator.actual_rows / operator.estimated_rows,
-                        operator.estimated_rows / operator.actual_rows)
-            if ratio >= config.cardinality_factor:
-                findings.append(Finding(
-                    code="cardinality-mismatch", severity="medium",
-                    title=f"Cardinality estimate off by {ratio:.1f}x",
-                    detail=(f"{operator.physical_op} estimated "
-                            f"{format_float(operator.estimated_rows, 0)} rows but observed "
-                            f"{format_float(operator.actual_rows, 0)}."),
-                    recommendation=("Update statistics, check for parameter-sensitive predicates, and "
-                                    "validate with representative parameter values."),
-                    statement_id=operator.statement_id, node_id=operator.node_id,
-                    evidence={"physical_op": operator.physical_op,
-                              "estimated_rows": operator.estimated_rows,
-                              "actual_rows": operator.actual_rows, "ratio": round(ratio, 2)},
-                ))
-        if operator.physical_op == "User Defined Function":
+                and operator.estimated_rows is not None and operator.estimated_rows > 0):
+            executions = operator.actual_executions or 0.0
+            # A parallel operator with one execution per thread ran once; its
+            # EstimateRows is the total across threads, so do not divide by DOP.
+            if operator.max_executions is not None and operator.max_executions <= 1.0:
+                divisor = 1.0
+            else:
+                divisor = executions if executions > 0 else 1.0
+            actual_per_execution = operator.actual_rows / divisor
+            if actual_per_execution >= config.cardinality_min_actual:
+                ratio = max(actual_per_execution / operator.estimated_rows,
+                            operator.estimated_rows / actual_per_execution)
+                if ratio >= config.cardinality_factor:
+                    findings.append(Finding(
+                        code="cardinality-mismatch", severity="medium",
+                        title=f"Cardinality estimate off by {ratio:.1f}x",
+                        detail=(f"{operator.physical_op} estimated "
+                                f"{format_float(operator.estimated_rows, 0)} rows per execution but "
+                                f"observed {format_float(actual_per_execution, 0)} per execution "
+                                f"({format_float(operator.actual_rows, 0)} over "
+                                f"{format_float(executions, 0)} executions)."),
+                        recommendation=("Update statistics, check for parameter-sensitive predicates, and "
+                                        "validate with representative parameter values."),
+                        statement_id=operator.statement_id, node_id=operator.node_id,
+                        evidence={"physical_op": operator.physical_op,
+                                  "estimated_rows": operator.estimated_rows,
+                                  "actual_rows": operator.actual_rows,
+                                  "actual_executions": operator.actual_executions,
+                                  "actual_rows_per_execution": round(actual_per_execution, 4),
+                                  "ratio": round(ratio, 2)},
+                    ))
+        if operator.physical_op == "User Defined Function" or operator.udf_functions:
+            functions = ", ".join(operator.udf_functions) or operator.physical_op
             findings.append(Finding(
                 code="scalar-udf", severity="medium", title="Scalar user-defined function in plan",
-                detail="A User Defined Function operator can force row-by-row execution.",
+                detail=f"{functions} runs row by row inside the plan, which can dominate CPU.",
                 recommendation="Inline the function or rewrite the predicate as a set-based expression.",
                 statement_id=operator.statement_id, node_id=operator.node_id,
-                evidence={"physical_op": operator.physical_op},
+                evidence={"physical_op": operator.physical_op,
+                          "functions": list(operator.udf_functions)},
             ))
         if (operator.statement_id, operator.node_id) not in conversion_nodes:
             expression = next((value for value in operator.expressions
@@ -335,8 +374,14 @@ def analyze(parsed: ParsedPlan, config: RuleConfig | None = None) -> AnalysisRes
     metrics = {
         "statement_count": len(parsed.statements),
         "operator_count": len(parsed.operators),
-        "scan_count": sum(1 for item in parsed.operators if item.physical_op in SCAN_OPERATORS),
-        "key_lookup_count": sum(1 for item in parsed.operators if item.physical_op in KEY_LOOKUP_OPERATORS),
+        "scan_count": sum(
+            1 for item in parsed.operators
+            if item.physical_op in SCAN_OPERATORS and not item.is_lookup
+        ),
+        "key_lookup_count": sum(
+            1 for item in parsed.operators
+            if item.is_lookup or item.physical_op in KEY_LOOKUP_OPERATORS
+        ),
         "spill_count": len(spill_nodes),
         "implicit_conversion_count": len(conversion_nodes),
         "missing_index_count": len(parsed.missing_indexes),

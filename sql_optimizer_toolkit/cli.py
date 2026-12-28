@@ -75,7 +75,11 @@ def _write(text: str, output: str) -> None:
 
 
 def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:
-    parsed = parse_plan(path, limits=_parse_limits(args))
+    parsed = parse_plan(
+        path,
+        limits=_parse_limits(args),
+        redact_literals=not args.show_literals,
+    )
     analysis = analyze(parsed, _rule_config(args))
     return build_report(
         parsed,
@@ -114,6 +118,7 @@ def run_demo(args: argparse.Namespace) -> int:
         limits=_parse_limits(args),
         config=_rule_config(args),
         limits_payload=_limits_payload(args),
+        redact_literals=not args.show_literals,
     )
     _write(text, args.output)
     return 0 if manifest.get("verified") else 1
@@ -135,6 +140,11 @@ def _add_analysis_args(parser: argparse.ArgumentParser, *, fail_on: bool) -> Non
     parser.add_argument("--cardinality-factor", type=_positive_float, default=10.0)
     parser.add_argument("--cardinality-min-actual", type=_positive_float, default=100.0)
     parser.add_argument("--hotspot-percent", type=_positive_float, default=30.0)
+    parser.add_argument(
+        "--show-literals",
+        action="store_true",
+        help="keep string literals and parameter values in the output (off by default)",
+    )
     if fail_on:
         parser.add_argument("--fail-on", choices=("none", *SEVERITIES), default="none")
 

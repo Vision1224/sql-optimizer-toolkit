@@ -62,8 +62,14 @@ def _build_report(
     limits: ParseLimits,
     config: RuleConfig,
     limits_payload: dict[str, Any] | None,
+    redact_literals: bool,
 ) -> dict[str, Any]:
-    parsed = parse_plan(plan_bytes(name), limits=limits, source_name=name)
+    parsed = parse_plan(
+        plan_bytes(name),
+        limits=limits,
+        source_name=name,
+        redact_literals=redact_literals,
+    )
     return build_report(
         parsed,
         analyze(parsed, config),
@@ -81,6 +87,7 @@ def build_demo(
     limits: ParseLimits | None = None,
     config: RuleConfig | None = None,
     limits_payload: dict[str, Any] | None = None,
+    redact_literals: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     active_limits = limits or ParseLimits()
     active_config = config or RuleConfig()
@@ -91,6 +98,7 @@ def build_demo(
         limits=active_limits,
         config=active_config,
         limits_payload=limits_payload,
+        redact_literals=redact_literals,
     )
     candidate_report = _build_report(
         CANDIDATE_PLAN,
@@ -99,6 +107,7 @@ def build_demo(
         limits=active_limits,
         config=active_config,
         limits_payload=limits_payload,
+        redact_literals=redact_literals,
     )
     comparison = compare_reports(baseline_report, candidate_report)
     first_hash = _canonical_hash(baseline_report, candidate_report, comparison)
@@ -111,6 +120,7 @@ def build_demo(
         limits=active_limits,
         config=active_config,
         limits_payload=limits_payload,
+        redact_literals=redact_literals,
     )
     candidate_again = _build_report(
         CANDIDATE_PLAN,
@@ -119,6 +129,7 @@ def build_demo(
         limits=active_limits,
         config=active_config,
         limits_payload=limits_payload,
+        redact_literals=redact_literals,
     )
     comparison_again = compare_reports(baseline_again, candidate_again)
     deterministic = first_hash == _canonical_hash(baseline_again, candidate_again, comparison_again)

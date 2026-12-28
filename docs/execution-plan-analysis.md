@@ -9,8 +9,14 @@ guarantees stop.
 SQL Server Management Studio, Azure Data Studio, Query Store, and
 `SET STATISTICS XML ON`.
 
-The root element must be `ShowPlanXML`. The namespace is optional. UTF-8 and
-UTF-16 bytes are accepted.
+The root element must be `ShowPlanXML`. The real showplan namespace
+(`http://schemas.microsoft.com/sqlserver/2004/07/showplan`) is optional. UTF-8
+and UTF-16 bytes are accepted, including a UTF-16 file with a BOM.
+
+Plans are read from `StmtSimple`, `StmtCond` (its `Condition` plan), `StmtCursor`
+(its `CursorPlan/Operation` plans), and `StmtReceive` (its `ReceivePlan/Operation`
+plans). Branch statements inside `StmtCond/Then` and `StmtCond/Else` are visited
+as their own statements.
 
 Loading is bounded and DTD-free:
 
@@ -53,17 +59,43 @@ For each `RelOp`:
 | `estimate_cpu` / `estimate_io` | `EstimateCPU` / `EstimateIO` |
 | `avg_row_size` | `AvgRowSize` |
 | `parallel` | `Parallel` |
-| `actual_rows` / `actual_executions` | `ActualRows` / `ActualExecutions`, or summed `RunTimeCountersPerThread` |
+| `actual_rows` / `actual_executions` | `ActualRows` / `ActualExecutions`, or summed over all `RunTimeInformation/RunTimeCountersPerThread` (all threads) |
+| `actual_rows_read` | `ActualRowsRead`, or summed over all `RunTimeCountersPerThread` |
+| `estimated_rows_read` / `table_cardinality` | `EstimatedRowsRead` / `TableCardinality` |
+| `is_lookup` | `IndexScan` or `TableScan` `Lookup="true"` |
+| `udf_functions` | `FunctionName` on any `UserDefinedFunction` inside the operator |
 | `object_name` / `index_name` | `Object` under `IndexScan`, `TableScan`, or `Update` |
 | `cost_percent` | Subtree cost divided by statement cost |
 
+Real plans nest child `RelOp` elements inside the operator element (for example
+`Sort/RelOp`), while the older sample form places them beside it. `child_count`
+counts the direct children under either layout, so a join is not mistaken for a
+leaf operator.
+
+`EstimateRows` is per execution, while `ActualRows` and `ActualExecutions` from
+`RunTimeCountersPerThread` are summed over every execution and thread. The
+cardinality rule therefore compares like with like: observed rows per execution
+against `EstimateRows`. The divisor is the summed `ActualExecutions`, except when
+every thread executed at most once. In that case the operator ran once in
+parallel and `EstimateRows` is the total across threads, so the divisor is 1
+instead of the degree of parallelism. The alternative (estimating total rows as
+`EstimateRows * (EstimateRebinds + EstimateRewinds + 1)`) was rejected because a
+nested-loop inner side can legitimately run far more times than the rebind
+estimate while still returning the estimated rows per execution; comparing totals
+would keep the false positive this rule is meant to avoid.
+
 Warnings are read from `Warnings` containers, including nested details such as
-`SortSpillDetails` and `HashSpillDetails`. Missing indexes are read from
+`SortSpillDetails` and `HashSpillDetails`, and from boolean attributes on
+`<Warnings>` itself (`NoJoinPredicate`, `SpatialGuess`, `UnmatchedIndexes`,
+`FullUpdateForOnlineIndexBuild`). A query-plan level `<UnmatchedIndexes>` element
+is also read. Missing indexes are read from
 `MissingIndexes/MissingIndexGroup/MissingIndex`. Parameters are read from
 `ColumnReference` elements with `ParameterDataType`.
 
 Malformed numeric attributes are ignored (`None`), not guessed. A malformed XML
-document or a non-ShowPlan root is an error, not a partial report.
+document or a non-ShowPlan root is an error, not a partial report. Files saved as
+UTF-8 with a stale `encoding="utf-16"` declaration are retried as UTF-8 text;
+the DTD/ENTITY ban, size limit, and depth limit still apply.
 
 ## 3. Finding catalog
 
@@ -72,16 +104,16 @@ severity, code, statement, node, and title, then capped by `--max-findings`.
 
 | Code | Severity | Trigger | Recommendation |
 | --- | --- | --- | --- |
-| `no-join-predicate` | critical | `NoJoinPredicate` warning | Add an explicit join predicate. |
+| `no-join-predicate` | critical | `Warnings/@NoJoinPredicate="true"` (or the element form) | Add an explicit join predicate. |
 | `missing-index` | high / medium / low | Missing-index impact ≥10 / ≥1 / <1 | Review the generated DDL. |
-| `table-scan-large` | high | Scan operator estimates ≥ `--large-scan-rows` | Check predicates, statistics, and covering indexes. |
+| `table-scan-large` | high | Scan rows read ≥ `--large-scan-rows` (`ActualRowsRead`, else `EstimatedRowsRead`, `TableCardinality`, `EstimateRows`) | Check predicates, statistics, and covering indexes. |
 | `tempdb-spill` | high | Any spill warning | Reduce rows/row size and review memory grants. |
 | `implicit-conversion` | high | `PlanAffectingConvert` or `CONVERT_IMPLICIT` | Align data types. |
-| `memory-grant-warning` | high | `MemoryGrantWarning` | Review grant, row-size estimates, and concurrency. |
-| `key-lookup-hot` | medium | Key/RID lookup observes ≥ `--key-lookup-rows` | Add included columns to the seeking index. |
-| `cardinality-mismatch` | medium | Leaf actual/estimate ratio ≥ `--cardinality-factor`, actual ≥ `--cardinality-min-actual` | Update statistics and test representative parameters. |
-| `scalar-udf` | medium | `User Defined Function` operator | Inline or rewrite as a set-based expression. |
-| `unmatched-index` | medium | `UnmatchedIndexes` warning | Check the filtered-index predicate. |
+| `memory-grant-warning` | high | `MemoryGrantWarning` (operator or plan level) | Review grant, row-size estimates, and concurrency. |
+| `key-lookup-hot` | medium | `IndexScan`/`TableScan` `@Lookup="true"` or Key/RID lookup observes ≥ `--key-lookup-rows` | Add included columns to the seeking index. |
+| `cardinality-mismatch` | medium | Leaf per-execution actual/estimate ratio ≥ `--cardinality-factor`, per-execution actual ≥ `--cardinality-min-actual` | Update statistics and test representative parameters. |
+| `scalar-udf` | medium | `User Defined Function` operator or a `UserDefinedFunction` element in a Compute Scalar | Inline or rewrite as a set-based expression. |
+| `unmatched-index` | medium | `Warnings/@UnmatchedIndexes` or a plan-level `UnmatchedIndexes` element | Check the filtered-index predicate. |
 | `optimizer-timeout` | medium | `StatementOptmEarlyAbortReason=TimeOut` | Simplify the query or raise the optimization budget. |
 | `optimizer-early-abort` | info / low | Other early-abort reasons | Review the reason. |
 | `parameterized-plan` | info | Parameter compiled values present | Validate with representative values. |
@@ -132,7 +164,8 @@ indexes, filtered predicates, and included-column width first.
     "total_estimated_cost": 42.5,
     "degree_of_parallelism": 4,
     "metrics": {},
-    "truncated": false
+    "truncated": false,
+    "literals_redacted": true
   },
   "statements": [],
   "operators": [],
@@ -173,13 +206,27 @@ non-finite numbers.
 Execution plans can contain:
 
 - `StatementText` with literals or business logic;
+- `ScalarOperator/@ScalarString` and `PlanAffectingConvert/@Expression`;
 - `ParameterCompiledValue` / `ParameterRuntimeValue`;
 - object and index names that reveal schema design.
 
-`sqlopt` does not redact these values. Treat reports as sensitive. For external
-sharing, prefer synthetic plans (as in `sqlopt demo`) or redact the plan text
-before analysis. This limitation is deliberate: automatic redaction of SQL
-text can hide the predicate that caused the finding.
+By default `sqlopt` redacts string and Unicode string literals (`'...'` and
+`N'...'`) in statement text, scalar expressions, and warning expressions, and it
+replaces compiled and runtime parameter values with the fixed marker
+`[redacted]`. The report records `plan.literals_redacted`. This applies to every
+output format (`text`, `json`, `markdown`), to comparisons, and to the demo.
+
+`--show-literals` opts out for local debugging, for example:
+
+```bash
+sqlopt analyze plan.sqlplan --show-literals
+```
+
+Redaction is pattern based, not a SQL parser. It handles ordinary literals,
+`N'...'` literals, and doubled quotes. A literal split by comments or produced by
+an unusual expression form may survive, and identifiers are not redacted. Object
+and index names still reveal schema design. Treat reports as sensitive and
+review them before sharing outside the team.
 
 ## 8. Extending
 

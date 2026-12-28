@@ -31,6 +31,9 @@ def _operator_canonical(operator) -> dict[str, Any]:
     payload["actual_rows"] = _round(payload["actual_rows"], 4)
     payload["actual_executions"] = _round(payload["actual_executions"], 4)
     payload["cost_percent"] = _round(payload["cost_percent"], 2)
+    payload["estimated_rows_read"] = _round(payload["estimated_rows_read"], 4)
+    payload["table_cardinality"] = _round(payload["table_cardinality"], 4)
+    payload["actual_rows_read"] = _round(payload["actual_rows_read"], 4)
     return payload
 
 
@@ -76,6 +79,7 @@ def build_report(
             "degree_of_parallelism": parsed.degree_of_parallelism,
             "metrics": dict(analysis.metrics),
             "truncated": parsed.truncated,
+            "literals_redacted": parsed.literals_redacted,
         },
         "statements": statements,
         "operators": [_operator_canonical(item) for item in selected_operators],

@@ -102,8 +102,14 @@ def load_plan_xml(
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
-        line, column = exc.position
-        raise PlanError("invalid_xml", f"XML parse error at line {line}, column {column}") from None
+        # Some tools save UTF-8 bytes while leaving an encoding="utf-16"
+        # declaration. The bytes are valid UTF-8, so retry as text, where the
+        # declaration is ignored. A genuinely broken document still fails.
+        try:
+            root = ET.fromstring(data.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ET.ParseError):
+            line, column = exc.position
+            raise PlanError("invalid_xml", f"XML parse error at line {line}, column {column}") from None
     if local_name(root.tag) != "ShowPlanXML":
         raise PlanError("unsupported_plan", "root element is not ShowPlanXML")
     _validate_tree(root, active)
