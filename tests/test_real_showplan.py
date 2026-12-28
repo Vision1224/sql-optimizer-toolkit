@@ -524,6 +524,52 @@ def test_numeric_literals_are_redacted_without_touching_identifiers():
     assert redact_literals("SELECT 1", redact_numbers=False) == "SELECT 1"
 
 
+def test_money_literals_are_redacted_in_full():
+    text = (
+        "SELECT c.Name FROM dbo.C c WHERE c.Amt = $1234.56 "
+        "AND c.Amt2 = -$99.10 AND c.Amt3 = +$5.00 "
+        "AND c.Eur = €1,234.56 AND c.Gbp = £1.234,56 AND c.Int = $42"
+    )
+    scalar = "CONVERT_IMPLICIT(money,[dbo].[C].[Amt],0)=$1234.56"
+    plan = wrap(
+        statement(
+            text=text,
+            plan=query_plan(
+                relops=relop(
+                    body=(
+                        '<IndexScan Ordered="false">'
+                        '<Object Database="[db]" Schema="[dbo]" Table="[C]" />'
+                        f'<Predicate><ScalarOperator ScalarString="{scalar}" /></Predicate>'
+                        "</IndexScan>"
+                    )
+                )
+            ),
+        )
+    )
+    assert redact_literals("WHERE a = $1234.56 AND b = -$99.10") == (
+        f"WHERE a = {REDACTION_MARKER} AND b = {REDACTION_MARKER}"
+    )
+    assert redact_literals("€1,234.56 £1.234,56 $42") == (
+        f"{REDACTION_MARKER} {REDACTION_MARKER} {REDACTION_MARKER}"
+    )
+    assert redact_literals("WHERE a = $1234.56", redact_numbers=False) == (
+        "WHERE a = $1234.56"
+    )
+
+    report = _report(plan)
+    for output_format in ("text", "json"):
+        rendered = render(report, output_format)
+        for leak in ("$1234", "1234.56", "-$99", "$99", "+$5", "€", "£", "$42"):
+            assert leak not in rendered
+        assert REDACTION_MARKER in rendered
+    markdown = render(report, "markdown")
+    assert "$1234" not in markdown
+    assert REDACTION_MARKER in markdown
+    shown = _report(plan, redact=False)
+    for expected in ("$1234.56", "-$99.10", "+$5.00", "€1,234.56", "£1.234,56", "$42"):
+        assert expected in render(shown, "text")
+
+
 def test_numeric_literals_are_redacted_in_reports():
     report = _report(_numeric_plan())
     for output_format in ("text", "json"):

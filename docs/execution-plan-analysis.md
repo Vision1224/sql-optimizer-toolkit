@@ -212,12 +212,13 @@ Execution plans can contain:
 - object and index names that reveal schema design.
 
 By default `sqlopt` redacts string and Unicode string literals (`'...'` and
-`N'...'`), numeric and `0x` hex literals, `--` line comments, and nested
-`/* ... */` block comments in statement text, scalar expressions, and warning
-expressions. It also replaces compiled and runtime parameter values with the
-fixed marker `[redacted]`. When the statement's `StatementSetOptions` has
-`QUOTED_IDENTIFIER="false"`, double-quoted values are treated as literals and
-redacted; double-quoted identifiers are kept when the option is true or absent.
+`N'...'`), numeric and `0x` hex literals, money literals with currency signs,
+`--` line comments, and nested `/* ... */` block comments in statement text,
+scalar expressions, and warning expressions. It also replaces compiled and
+runtime parameter values with the fixed marker `[redacted]`. When the
+statement's `StatementSetOptions` has `QUOTED_IDENTIFIER="false"`,
+double-quoted values are treated as literals and redacted; double-quoted
+identifiers are kept when the option is true or absent.
 The report records `plan.literals_redacted`. This applies to every output format
 (`text`, `json`, `markdown`), to comparisons, and to the demo.
 
@@ -228,9 +229,10 @@ sqlopt analyze plan.sqlplan --show-literals
 ```
 
 Redaction is pattern based, not a SQL parser. It handles ordinary literals,
-`N'...'` literals, integers, decimals, `0x` hex, doubled quotes, bracket
-identifiers, and nested comments, but it can miss other forms. Digits inside
-identifiers, parameter names, and bracketed names are kept. An unclosed bracket
+`N'...'` literals, integers, decimals, `0x` hex, money literals with currency
+signs and optional signs/separators, doubled quotes, bracket identifiers, and
+nested comments, but it can miss other forms. Digits inside identifiers,
+parameter names, and bracketed names are kept. An unclosed bracket
 or double quote switches the rest of the text to literal redaction, so a
 malformed quote cannot hide later values. Identifiers are not redacted. Object
 and index names still reveal schema design. Treat reports as sensitive and

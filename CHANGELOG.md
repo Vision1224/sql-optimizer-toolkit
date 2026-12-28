@@ -10,9 +10,10 @@
   per-execution estimate. Parallel operators that ran once use their total rows.
 - Accept UTF-8 files that carry a stale `encoding="utf-16"` declaration.
 - Redact string and Unicode string literals, integer/decimal/`0x` hex
-  literals, `--` and nested `/* ... */` comments, double-quoted literals when
-  `QUOTED_IDENTIFIER` is off, and parameter values in every report by default;
-  add `--show-literals` to opt out.
+  literals, money literals with currency signs, `--` and nested `/* ... */`
+  comments, double-quoted literals when `QUOTED_IDENTIFIER` is off, and
+  parameter values in every report by default; add `--show-literals` to opt
+  out.
 - Redact the rest of a statement after an unclosed bracket or double quote, and
   treat non-finite numeric plan attributes as missing so JSON stays valid.
 - Convert the bundled baseline demo plan to the real format with

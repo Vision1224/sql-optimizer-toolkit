@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unicodedata
+
 TRUNCATION_MARKER = "…[truncated]"
 REDACTION_MARKER = "[redacted]"
 
@@ -41,6 +43,40 @@ def _bracket_end(text: str, start: int) -> int | None:
 
 def _is_digit(char: str) -> bool:
     return "0" <= char <= "9"
+
+
+def _is_currency_symbol(char: str) -> bool:
+    return unicodedata.category(char) == "Sc"
+
+
+def _is_money_start(text: str, index: int) -> bool:
+    if index > 0 and _is_identifier_char(text[index - 1]):
+        return False
+    char = text[index]
+    if char in "+-":
+        return index + 1 < len(text) and _is_currency_symbol(text[index + 1])
+    return _is_currency_symbol(char)
+
+
+def _money_end(text: str, start: int) -> int | None:
+    index = start
+    if text[index] in "+-":
+        index += 1
+    if index >= len(text) or not _is_currency_symbol(text[index]):
+        return None
+    index += 1
+    if index < len(text) and text[index] in "+-":
+        index += 1
+    digits = 0
+    while index < len(text):
+        if _is_digit(text[index]):
+            digits += 1
+            index += 1
+        elif text[index] in ".," and index + 1 < len(text) and _is_digit(text[index + 1]):
+            index += 1
+        else:
+            break
+    return index if digits else None
 
 
 def _is_number_start(text: str, index: int) -> bool:
@@ -179,6 +215,14 @@ def redact_literals(
                     end += 1
             out.append(REDACTION_MARKER)
             index = end
+        elif redact_numbers and _is_money_start(text, index):
+            end = _money_end(text, index)
+            if end is None:
+                out.append(char)
+                index += 1
+            else:
+                out.append(REDACTION_MARKER)
+                index = end
         elif redact_numbers and _is_number_start(text, index):
             index = _number_end(text, index)
             out.append(REDACTION_MARKER)
