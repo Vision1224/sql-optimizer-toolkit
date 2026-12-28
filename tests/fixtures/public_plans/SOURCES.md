@@ -2,6 +2,11 @@
 
 Each plan is from a public sample database. The fixture bytes are kept unchanged.
 
+The full upstream MIT license texts are included beside these plans:
+
+- `LICENSE-sql-server-samples.txt` applies to the `microsoft/sql-server-samples` plans above.
+- `LICENSE-PerformanceStudio.txt` applies to the `erikdarlingdata/PerformanceStudio` plans above.
+
 | file | source repository @ commit | path | license | SHA-256 |
 | --- | --- | --- | --- | --- |
 | `mssamples_compare1_slow.sqlplan` | `microsoft/sql-server-samples` @ `7f0630c531f83af7b78e371e55401c71b2c0de9c` | `samples/demos/Plan-Comparison/Offline/Compare1_Plan1_Slow.sqlplan` | MIT; copyright Microsoft Corporation | `b8ed821528d705cb7502d00e2588a280c35f97b83361531346aa56ff281c2c12` |

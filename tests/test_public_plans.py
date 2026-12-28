@@ -85,45 +85,78 @@ def test_public_plan_has_no_machine_or_login_attributes(name: str):
     assert databases <= PUBLIC_DATABASES
 
 
+def sql_texts_from_output(output: str) -> list[str]:
+    sql_texts: list[str] = []
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError:
+        payload = None
+
+    def collect(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key.lower() == "detail" and isinstance(item, str):
+                    expression = re.search(r"Expression:\s*(.*)", item, re.IGNORECASE)
+                    if expression:
+                        sql_texts.append(expression.group(1))
+                elif key.lower() in {"text", "expression", "expressions"}:
+                    if isinstance(item, str):
+                        sql_texts.append(item)
+                    elif isinstance(item, list):
+                        sql_texts.extend(str(entry) for entry in item)
+                else:
+                    collect(item)
+        elif isinstance(value, list):
+            for item in value:
+                collect(item)
+
+    if payload is not None:
+        collect(payload)
+    else:
+        lines = output.splitlines()
+        in_sql_block = False
+        for line in lines:
+            if line.strip() == "```sql":
+                in_sql_block = True
+                continue
+            if in_sql_block:
+                if line.strip() == "```":
+                    in_sql_block = False
+                else:
+                    sql_texts.append(line)
+            elif match := re.search(r"Expression:\s*(.*)", line, re.IGNORECASE):
+                sql_texts.append(match.group(1))
+            elif match := re.match(r"\s*- \*\*[^*]+\*\*:\s*(.*)", line):
+                # Markdown has no statement block; its rendered SQL is only
+                # the finding detail's Expression value after this prefix.
+                expression = re.search(r"Expression:\s*(.*)", match.group(1), re.IGNORECASE)
+                if expression:
+                    sql_texts.append(expression.group(1))
+            elif match := re.match(r"^\s*\[\d+\]\s+(SELECT\b.*)", line, re.IGNORECASE):
+                if " cost=" not in match.group(1):
+                    sql_texts.append(match.group(1))
+            elif re.match(r"^\s+SELECT\b", line, re.IGNORECASE):
+                sql_texts.append(line.strip())
+    return sql_texts
+
+
+def leaked_numeric_literals(output: str, numbers: set[str]) -> set[str]:
+    sql_texts = sql_texts_from_output(output)
+    return {
+        number
+        for number in numbers
+        if any(re.search(rf"(?<![\w@#$\[]) {re.escape(number)} (?![\w@#$\]])", text, re.VERBOSE) for text in sql_texts)
+    }
+
+
 def assert_literals_hidden(output: str, literals: set[str], numbers: set[str]):
     assert literals or numbers, "fixture literal extractor returned an empty set"
     leaks = {literal for literal in literals if literal and literal in output}
     assert not leaks, f"literal values leaked: {sorted(leaks)!r}"
     # Numeric plan literals can coincide with report metrics (for example 0,
     # statement IDs, or database names). Check their SQL expression positions.
-    sql_texts: list[str] = []
-    try:
-        payload = json.loads(output)
-    except json.JSONDecodeError:
-        payload = None
-    def collect_sql_texts(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key.lower() in {"text", "expression", "expressions"}:
-                    if isinstance(item, str):
-                        sql_texts.append(item)
-                    elif isinstance(item, list):
-                        sql_texts.extend(str(entry) for entry in item)
-                else:
-                    collect_sql_texts(item)
-        elif isinstance(value, list):
-            for item in value:
-                collect_sql_texts(item)
-
-    if payload is not None:
-        collect_sql_texts(payload)
-    else:
-        sql_texts = [
-            line
-            for line in output.splitlines()
-            if re.match(r"^\s*(?:SELECT\b|Expression:)", line, re.IGNORECASE)
-        ]
-    for number in numbers:
-        token = re.escape(number)
-        assert all(
-            re.search(rf"(?<![\w]){token}(?![\w])", text) is None
-            for text in sql_texts
-        ), f"numeric literal leaked in SQL text: {number!r}"
+    leaks = leaked_numeric_literals(output, numbers)
+    assert not leaks, f"numeric literals leaked in SQL text: {sorted(leaks)!r}"
 
 
 @pytest.mark.parametrize("name", HASHES)
@@ -150,6 +183,22 @@ def test_compare_public_plans_formats_and_redacts(output_format: str):
     literals = slow_literals | fast_literals
     result = run_cli("compare", str(slow), str(fast), "--format", output_format)
     assert result.returncode == 0, result.stderr
+    if output_format == "json":
+        comparison = json.loads(result.stdout)
+        assert comparison["verdict"] == "improved"
+        assert comparison["candidate_cost"] < comparison["baseline_cost"]
+        assert comparison["candidate_metrics"]["operator_count"] < comparison["baseline_metrics"]["operator_count"]
+    else:
+        assert "IMPROVED" in result.stdout
+        costs = re.search(r"Estimated cost\s+([\d.]+)\s+->\s+([\d.]+)", result.stdout)
+        operators = re.search(r"Operators\s+(\d+)\s+->\s+(\d+)", result.stdout)
+        if output_format == "markdown":
+            costs = re.search(r"\| Cost \| ([\d.]+) \| ([\d.]+) \|", result.stdout)
+            operators = re.search(r"\| Operators \| (\d+) \| (\d+) \|", result.stdout)
+        assert costs and float(costs.group(2)) < float(costs.group(1))
+        assert operators and int(operators.group(2)) < int(operators.group(1))
+    # Comparison output contains summaries and metrics only. Keep this literal
+    # scan as a guard; the verdict, cost, and operator assertions above verify behavior.
     assert_literals_hidden(result.stdout, literals, slow_numbers | fast_numbers)
     if output_format == "markdown":
         assert "Baseline" in result.stdout
@@ -166,3 +215,14 @@ def test_show_literals_positive_control_exposes_fixture_literal():
     result = run_cli("analyze", str(path), "--format", "json", "--show-literals")
     assert result.returncode == 0, result.stderr
     assert any(literal in result.stdout for literal in literals if literal)
+
+
+@pytest.mark.parametrize("output_format", ["text", "json", "markdown"])
+def test_show_literals_numeric_positive_control(output_format: str):
+    path = FIXTURES / "mssamples_compare1_slow.sqlplan"
+    _, numbers = fixture_literals(path)
+    result = run_cli("analyze", str(path), "--format", output_format, "--show-literals")
+    assert result.returncode == 0, result.stderr
+    # Markdown renders no statement text for this fixture, even with literals
+    # enabled; its numeric SQL check sees only numbers in finding expressions.
+    assert leaked_numeric_literals(result.stdout, numbers), f"no numeric SQL literal detected in {output_format} output"
