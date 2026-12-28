@@ -1,0 +1,15 @@
+[
+  {"name":"ordinary-string","value":"FAKE_stmt_Alpha_731","surface":"statement","kind":"statement"},
+  {"name":"unicode-string","value":"FAKE_unicode_Beta_842","surface":"statement_n","kind":"statement"},
+  {"name":"doubled-quote","value":"FAKE_quote_Gamma_953","surface":"statement_quote","kind":"statement"},
+  {"name":"line-comment","value":"FAKE_line_Delta_164","surface":"statement_line_comment","kind":"statement"},
+  {"name":"block-comment","value":"FAKE_block_Epsilon_275","surface":"statement_block_comment","kind":"statement"},
+  {"name":"number","value":"731982.42","surface":"statement_number","kind":"statement"},
+  {"name":"money","value":"$842731.19","surface":"statement_money","kind":"statement"},
+  {"name":"parameter-compiled","value":"FAKE_compiled_Zeta_386","surface":"parameter_compiled","kind":"statement"},
+  {"name":"parameter-runtime","value":"FAKE_runtime_Eta_497","surface":"parameter_runtime","kind":"statement"},
+  {"name":"predicate-expression","value":"FAKE_predicate_Theta_508","surface":"expression","kind":"statement"},
+  {"name":"warning-attribute","value":"FAKE_warning_Iota_619","surface":"warning","kind":"statement"},
+  {"name":"malformed-xml","value":"FAKE_malformed_Lambda_831","surface":"malformed","kind":"refusal"},
+  {"name":"truncated-xml","value":"FAKE_truncated_Mu_942","surface":"truncated","kind":"refusal"}
+]
