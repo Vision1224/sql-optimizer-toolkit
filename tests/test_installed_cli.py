@@ -8,15 +8,12 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTSIDE_CWD = Path(tempfile.gettempdir()).resolve()
-assert not OUTSIDE_CWD.is_relative_to(ROOT.resolve())
 
 
 def _setuptools_at_least_68() -> bool:
@@ -40,17 +37,48 @@ def _run(command: list[str], *, cwd: Path, env=None) -> subprocess.CompletedProc
     )
 
 
+def _clean_pip_env() -> dict[str, str]:
+    env = os.environ.copy()
+    for name in tuple(env):
+        if name.startswith("PIP_"):
+            env.pop(name)
+    env.pop("PYTHONPATH", None)
+    env.update(
+        {
+            "PIP_CONFIG_FILE": os.devnull,
+            "PIP_NO_INPUT": "1",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        }
+    )
+    return env
+
+
 @pytest.fixture(scope="session")
 def installed_sqlopt(tmp_path_factory):
     if not _setuptools_at_least_68():
         pytest.skip("outer interpreter does not have setuptools>=68, required by the build backend")
 
     tmp = tmp_path_factory.mktemp("sqlopt-wheel")
+    outside_cwd = tmp_path_factory.mktemp("sqlopt-installed-cwd")
     wheelhouse = tmp / "wheelhouse"
     wheelhouse.mkdir()
+    env = _clean_pip_env()
     build = _run(
-        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", str(wheelhouse), str(ROOT)],
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "wheel",
+            "--no-index",
+            "--disable-pip-version-check",
+            "--no-deps",
+            "--no-build-isolation",
+            "-w",
+            str(wheelhouse),
+            str(ROOT),
+        ],
         cwd=tmp,
+        env=env,
     )
     assert build.returncode == 0, f"wheel build failed:\n{build.stdout}\n{build.stderr}"
     wheels = list(wheelhouse.glob("*.whl"))
@@ -80,10 +108,17 @@ def installed_sqlopt(tmp_path_factory):
     assert prefix.returncode == 0, prefix.stderr
     assert Path(prefix.stdout.strip()).resolve() != Path(sys.prefix).resolve()
 
-    env = os.environ.copy()
-    env.pop("PYTHONPATH", None)
     install = _run(
-        [str(python), "-m", "pip", "install", "--no-index", "--no-deps", str(wheel)],
+        [
+            str(python),
+            "-m",
+            "pip",
+            "install",
+            "--no-index",
+            "--disable-pip-version-check",
+            "--no-deps",
+            str(wheel),
+        ],
         cwd=tmp,
         env=env,
     )
@@ -91,25 +126,26 @@ def installed_sqlopt(tmp_path_factory):
     assert script.is_file(), f"installed console script is missing: {script}"
 
     module = _run(
-        [str(python), "-c", "import sql_optimizer_toolkit as m; print(m.__file__)"], cwd=OUTSIDE_CWD, env=env
+        [str(python), "-c", "import sql_optimizer_toolkit as m; print(m.__file__)"], cwd=outside_cwd, env=env
     )
     assert module.returncode == 0, module.stderr
     module_path = Path(module.stdout.strip()).resolve()
     assert module_path.is_relative_to(venv.resolve()), f"package imported outside venv: {module_path}"
-    assert not module_path.is_relative_to(ROOT.resolve()), f"package imported from source tree: {module_path}"
-    return script, env, module_path.parent
+    source_package = (ROOT / "sql_optimizer_toolkit").resolve()
+    assert not module_path.is_relative_to(source_package), f"package imported from source tree: {module_path}"
+    return script, env, module_path.parent, outside_cwd
 
 
 def test_installed_version(installed_sqlopt, tmp_path):
-    script, env, _ = installed_sqlopt
-    result = _run([str(script), "--version"], cwd=OUTSIDE_CWD, env=env)
+    script, env, _, outside_cwd = installed_sqlopt
+    result = _run([str(script), "--version"], cwd=outside_cwd, env=env)
     assert result.returncode == 0
     assert result.stdout.strip() == "sqlopt 0.1.0rc1"
 
 
 def test_installed_demo_uses_package_data(installed_sqlopt, tmp_path):
-    script, env, _ = installed_sqlopt
-    result = _run([str(script), "demo", "--format", "json"], cwd=OUTSIDE_CWD, env=env)
+    script, env, _, outside_cwd = installed_sqlopt
+    result = _run([str(script), "demo", "--format", "json"], cwd=outside_cwd, env=env)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["verified"] is True
@@ -117,30 +153,30 @@ def test_installed_demo_uses_package_data(installed_sqlopt, tmp_path):
 
 
 def test_installed_analyze_from_unrelated_cwd(installed_sqlopt, tmp_path, baseline_path):
-    script, env, _ = installed_sqlopt
+    script, env, _, outside_cwd = installed_sqlopt
     plan = tmp_path / "plan.sqlplan"
     plan.write_bytes(baseline_path.read_bytes())
-    result = _run([str(script), "analyze", str(plan), "--format", "json"], cwd=OUTSIDE_CWD, env=env)
+    result = _run([str(script), "analyze", str(plan), "--format", "json"], cwd=outside_cwd, env=env)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["schema"] == "sqlopt.report/v1"
 
 
 def test_installed_analyze_copied_demo_and_missing_file(installed_sqlopt, tmp_path):
-    script, env, package_dir = installed_sqlopt
+    script, env, package_dir, outside_cwd = installed_sqlopt
     plan = tmp_path / "installed-demo.sqlplan"
     plan.write_bytes((package_dir / "demo" / "plans" / "orders_baseline.sqlplan").read_bytes())
-    result = _run([str(script), "analyze", str(plan), "--format", "json"], cwd=OUTSIDE_CWD, env=env)
+    result = _run([str(script), "analyze", str(plan), "--format", "json"], cwd=outside_cwd, env=env)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["schema"] == "sqlopt.report/v1"
 
-    missing = _run([str(script), "analyze", str(tmp_path / "missing.sqlplan")], cwd=OUTSIDE_CWD, env=env)
+    missing = _run([str(script), "analyze", str(tmp_path / "missing.sqlplan")], cwd=outside_cwd, env=env)
     assert missing.returncode != 0
     assert missing.stderr.strip()
 
 
 def test_installed_help_lists_commands(installed_sqlopt, tmp_path):
-    script, env, _ = installed_sqlopt
-    result = _run([str(script), "--help"], cwd=OUTSIDE_CWD, env=env)
+    script, env, _, outside_cwd = installed_sqlopt
+    result = _run([str(script), "--help"], cwd=outside_cwd, env=env)
     assert result.returncode == 0
     assert "analyze" in result.stdout
     assert "compare" in result.stdout
