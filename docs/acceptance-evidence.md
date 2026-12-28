@@ -43,18 +43,20 @@ Python 3.13.15
 pytest 9.2.0
 ruff 0.17.8
 setuptools 84.2.1
+hypothesis 6.179.0
 ```
 
-The package has no runtime dependencies. `pytest`, `ruff`, and `setuptools`
-are development/build tools only.
+The package has no runtime dependencies. `pytest`, `hypothesis`, `ruff`, and
+`setuptools` are development/build tools only.
 
 ## 1. Regression suite
 
 ```text
 $ python3 -m pytest
-........................................................................ [ 54%]
-.............................................................              [100%]
-133 passed (about 5.3s on the verification host)
+........................................................................ [ 37%]
+........................................................................ [ 75%]
+..............................................                           [100%]
+190 passed (about 8.8s on the verification host)
 ```
 
 | Area | Tests | Boundary exercised |
@@ -64,12 +66,15 @@ $ python3 -m pytest
 | Real-format ShowPlan | 44 | Warnings attributes, `IndexScan Lookup`, per-execution cardinality, `UserDefinedFunction`, rows read, literal/numeric/money/comment redaction, `QUOTED_IDENTIFIER`, unclosed quotes, non-finite numerics, UTF-16 BOM, UTF-8 files, mislabeled encoding declarations, plan-level warnings, multi-thread counters, `StmtCond`/`StmtCursor` |
 | Rules | 15 | every rule family, thresholds, deduplication, ordering, metrics |
 | Reports | 7 | JSON schema, text, Markdown, top-N, determinism |
-| Comparison | 7 | improved/regressed/unchanged, threshold, rendering |
+| Comparison | 7 | improved/regressed/unchanged, findings total, zero threshold, rendering |
 | CLI | 13 | exit codes, formats, gates, malformed input, output files |
 | Demo | 5 | self-verification, checksum, byte determinism, bundled plans |
-| Packaging metadata | 5 | version, entry point, package data, no runtime deps |
-| Utilities | 5 | truncation, identifier quoting/escaping, float formatting |
-| Installed CLI | 4 | real venv install, console script, package data from unrelated cwd |
+| Packaging metadata | 6 | version, entry point, package data, no runtime deps |
+| Public plan fixtures | 32 | published-plan format, redaction, delegation, installation boundaries |
+| Redaction test kit | 16 | literal, numeric, money, comment, parameter, CLI and refusal cases |
+| Utilities | 6 | truncation, identifier quoting/escaping, float formatting |
+| Property-based | 6 | generated plans/fragments, exact fields/counts/changes/redacted text |
+| Installed CLI | 5 | real venv install, console script, package data from unrelated cwd |
 
 There were no pre-existing tests to reuse. To avoid equivalent repeated checks,
 each behavior is asserted at the layer that owns it: XML safety at the loader,
@@ -145,7 +150,7 @@ verdict:      improved
 delta:        -92.47%
 baseline:     cost=42.5, 6 high, 2 medium, 2 info
 candidate:    cost=3.2, 0 high, 0 medium, 2 info
-sha256:       2377ec220958f149b4377edc14eb23f0ca6515b0de67d26ffcdbbeacfa59b7a9
+sha256:       320665afbecb529d4eff757b8e8b7b5bba6bade26e4f9582f2584e8c276adc52
 deterministic: true
 verified:      true
 ```
@@ -166,7 +171,7 @@ Both runs produce identical output. `docs/demo.md` is generated with
 ```text
 $ ./scripts/verify-install.sh
 sqlopt 0.1.0rc1
-installed demo verified: 2377ec220958f149
+installed demo verified: 320665afbecb529d
 installed analyze OK: 6 high findings
 clean install OK
 ```

@@ -29,6 +29,8 @@ _METRIC_LABELS = {
 
 
 def _value(report: dict[str, Any], metric: str) -> Any:
+    if metric == "findings_total":
+        return report["summary"].get("total")
     if metric in report["summary"]:
         return report["summary"][metric]
     if metric == "total_estimated_cost":
@@ -57,7 +59,9 @@ def compare_reports(
     else:
         delta_pct = 100.0 if candidate_cost > baseline_cost else -100.0
     delta_pct = round(delta_pct, 2)
-    if delta_pct <= -threshold_pct:
+    if delta_pct == 0:
+        verdict = "unchanged"
+    elif delta_pct <= -threshold_pct:
         verdict = "improved"
     elif delta_pct >= threshold_pct:
         verdict = "regressed"

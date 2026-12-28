@@ -127,7 +127,7 @@ pip install -e ".[test]"
 python -m pytest
 ```
 
-The installed-CLI tests build the package into a temporary virtual environment and exercise the `sqlopt` console script from an unrelated working directory. If the environment has no build tooling, those tests skip rather than testing the source tree by accident.
+The installed-CLI tests build the package into a temporary virtual environment and exercise the `sqlopt` console script from an unrelated working directory. If the environment has no build tooling, those tests skip rather than testing the source tree by accident. Property-based tests use Hypothesis to generate valid ShowPlan documents, SQL fragments, and comparison inputs, then assert exact parsed fields, counts, and rendered values.
 
 ## Project layout
 
@@ -139,7 +139,7 @@ sql_optimizer_toolkit/
   report.py        text / JSON / Markdown renderers
   compare.py       baseline-to-candidate comparison
   demo/            bundled synthetic plans and demo builder
-tests/             129 focused regression tests plus 4 installed-CLI tests
+tests/             185 focused tests plus 5 installed-CLI tests
 docs/              rule catalog, demo walkthrough, EES evidence
 ```
 
