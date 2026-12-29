@@ -149,7 +149,7 @@ def test_installed_version(installed_sqlopt, tmp_path):
     script, env, _, outside_cwd = installed_sqlopt
     result = _run([str(script), "--version"], cwd=outside_cwd, env=env)
     assert result.returncode == 0
-    assert result.stdout.strip() == "sqlopt 0.1.0rc1"
+    assert result.stdout.strip() == "sqlopt 0.1.0"
 
 
 def test_installed_demo_uses_package_data(installed_sqlopt, tmp_path):

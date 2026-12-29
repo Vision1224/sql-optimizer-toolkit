@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sql-optimizer-toolkit"
-version = "0.1.0rc1"
+version = "0.1.0"
 description = "Static SQL Server execution-plan analysis and regression comparison"
 readme = "README.md"
 requires-python = ">=3.11"
