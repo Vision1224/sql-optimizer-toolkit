@@ -130,20 +130,20 @@ def _sample_plan() -> ParsedPlan:
         ),
         _operator(
             statement_id=1,
-            node_id=1,
-            physical_op="Sort",
-            estimated_rows=2.0,
-            estimated_subtree_cost=5.0,
-            cost_percent=30.0,
-        ),
-        _operator(
-            statement_id=1,
             node_id=2,
             physical_op="Compute Scalar",
             estimated_rows=3.0,
             estimated_subtree_cost=5.0,
             cost_percent=20.0,
             object_name="dbo.D",
+        ),
+        _operator(
+            statement_id=1,
+            node_id=1,
+            physical_op="Sort",
+            estimated_rows=2.0,
+            estimated_subtree_cost=5.0,
+            cost_percent=30.0,
         ),
     )
     missing_indexes = (
@@ -329,6 +329,7 @@ def test_text_exact_content_and_ordering():
     assert lines[35] == "----------------"
     assert lines[36] == '  {"max_depth": 10}'
     assert lines[37] == "  Static estimate analysis only: no SQL was executed and no database was contacted."
+    assert len(lines) == 38
 
 
 def test_markdown_exact_content_and_ordering():
@@ -367,6 +368,7 @@ def test_markdown_exact_content_and_ordering():
     assert lines[37] == "```sql"
     assert lines[38] == "CREATE NONCLUSTERED INDEX [IX_T] ON [db].[dbo].[T] ([A]);"
     assert lines[39] == "```"
+    assert len(lines) == 46
     assert lines[-4:] == [
         "## Scope",
         "",
