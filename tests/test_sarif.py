@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 from sql_optimizer_toolkit.cli import main
@@ -32,3 +33,13 @@ def test_hook_checks_every_plan_and_keeps_the_worst_exit_code(capsys):
     assert hook(["--fail-on", "low", optimized, BASELINE]) == 3
     assert hook([BASELINE, "missing.sqlplan", optimized]) == 3
     capsys.readouterr()
+
+
+def test_sarif_encodes_a_file_name_that_is_not_utf8(tmp_path, capsys):
+    plan = tmp_path / os.fsdecode(b"p\xff.sqlplan")
+    plan.write_bytes(Path(BASELINE).read_bytes())
+
+    assert main(["analyze", str(plan), "--format", "sarif"]) == 0
+    result = json.loads(capsys.readouterr().out)["runs"][0]["results"][0]
+    uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+    assert uri.endswith("p%FF.sqlplan")

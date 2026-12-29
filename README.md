@@ -5,7 +5,7 @@ Static SQL Server execution-plan analysis for support engineers and release revi
 `sqlopt` reads ShowPlan XML, explains cost hotspots, flags risky operators and warnings, proposes missing-index DDL, and compares a candidate plan with a baseline. It never connects to a database and never executes SQL.
 
 ```bash
-pip install "git+https://github.com/Vision1224/sql-optimizer-toolkit@v0.1.0"
+pip install "git+https://github.com/Vision1224/sql-optimizer-toolkit"
 sqlopt demo
 ```
 
@@ -101,7 +101,7 @@ Exit codes:
 
 ## In CI and before commits
 
-GitHub Actions (pin `@main` to a commit SHA). Give `baseline` to fail on a regression, or `sarif-file` to show findings in code scanning:
+GitHub Actions (pin `@main` to a commit SHA). With `baseline`, the job fails if the plan regressed:
 
 ```yaml
 - uses: actions/checkout@v4
@@ -109,6 +109,24 @@ GitHub Actions (pin `@main` to a commit SHA). Give `baseline` to fail on a regre
   with:
     plan: plans/checkout.sqlplan
     baseline: plans/checkout.baseline.sqlplan
+```
+
+To show findings in code scanning, use `sarif-file` without `baseline`:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+steps:
+  - uses: actions/checkout@v4
+  - uses: Vision1224/sql-optimizer-toolkit@main
+    with:
+      plan: plans/checkout.sqlplan
+      sarif-file: sqlopt.sarif
+  - uses: github/codeql-action/upload-sarif@v4
+    if: always()
+    with:
+      sarif_file: sqlopt.sarif
 ```
 
 [pre-commit](https://pre-commit.com/), in `.pre-commit-config.yaml`:
@@ -121,7 +139,7 @@ repos:
       - id: sqlopt
 ```
 
-`sqlopt analyze plan.sqlplan --format sarif` writes the same report as SARIF.
+`sqlopt analyze plan.sqlplan --format sarif` writes the findings as SARIF.
 
 ## Report formats
 

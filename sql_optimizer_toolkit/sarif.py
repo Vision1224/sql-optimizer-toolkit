@@ -16,7 +16,7 @@ def render_sarif(report: dict[str, Any], plan_path: str) -> str:
     path = os.path.relpath(plan_path) if os.path.isabs(plan_path) else os.path.normpath(plan_path)
     location = {
         "physicalLocation": {
-            "artifactLocation": {"uri": quote(path.replace(os.sep, "/"))},
+            "artifactLocation": {"uri": quote(path.replace(os.sep, "/"), errors="surrogateescape")},
             "region": {"startLine": 1},
         }
     }

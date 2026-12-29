@@ -14,7 +14,7 @@ inputs:
     description: "Lowest severity that fails an analysis: critical, high, medium, low, info or none."
     default: high
   sarif-file:
-    description: Write a SARIF report here for GitHub code scanning (analysis only).
+    description: Write a SARIF report here for GitHub code scanning. Cannot be used with baseline.
     default: ""
 runs:
   using: composite
@@ -28,6 +28,10 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         SARIF_FILE: ${{ inputs.sarif-file }}
       run: |
+        if [ -n "$BASELINE" ] && [ -n "$SARIF_FILE" ]; then
+          echo "sarif-file cannot be used with baseline" >&2
+          exit 2
+        fi
         if [ -n "$BASELINE" ]; then
           sqlopt compare --fail-on-regression -- "$BASELINE" "$PLAN"
         elif [ -n "$SARIF_FILE" ]; then
