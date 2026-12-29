@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 0.1.0 — unreleased (prepared 2026-12-28)
+## 0.1.0 — 2026-12-28
 
 - Refuse an `--output` that points at an input plan instead of overwriting the plan.
 - Add a fake-secret redaction test kit for CLI reports and refusal messages.
