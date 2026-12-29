@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -66,12 +67,19 @@ def _limits_payload(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
-def _write(text: str, output: str) -> None:
+def _write(text: str, output: str, inputs: tuple[str, ...] = ()) -> None:
+    if output != "-" and os.path.exists(output):
+        for source in inputs:
+            if os.path.samefile(output, source):
+                raise ValueError(f"refusing to overwrite input plan: {source}")
     if output == "-":
-        sys.stdout.write(text)
+        # A file name that is not valid text is shown as an escape.
+        encoding = sys.stdout.encoding or "utf-8"
+        sys.stdout.write(text.encode(encoding, "backslashreplace").decode(encoding))
         sys.stdout.flush()
         return
-    Path(output).write_text(text, encoding="utf-8", newline="\n")
+    # Encode before opening, so a failure cannot leave an emptied file.
+    Path(output).write_bytes(text.encode("utf-8", "backslashreplace"))
 
 
 def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:
@@ -92,7 +100,7 @@ def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:
 
 def run_analyze(args: argparse.Namespace) -> int:
     report = _report_for(args.plan, args)
-    _write(render(report, args.format), args.output)
+    _write(render(report, args.format), args.output, (args.plan,))
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
         if any(SEVERITY_RANK[finding["severity"]] <= threshold for finding in report["findings"]):
@@ -104,7 +112,9 @@ def run_compare(args: argparse.Namespace) -> int:
     baseline = _report_for(args.baseline, args)
     candidate = _report_for(args.candidate, args)
     comparison = compare_reports(baseline, candidate, threshold_pct=args.threshold)
-    _write(render_comparison(comparison, args.format), args.output)
+    _write(
+        render_comparison(comparison, args.format), args.output, (args.baseline, args.candidate)
+    )
     if args.fail_on_regression and comparison.verdict == "regressed":
         return 4
     return 0
@@ -120,7 +130,8 @@ def run_demo(args: argparse.Namespace) -> int:
         limits_payload=_limits_payload(args),
         redact_literals=not args.show_literals,
     )
-    _write(text, args.output)
+    plans = Path(__file__).with_name("demo") / "plans"
+    _write(text, args.output, tuple(str(plan) for plan in plans.glob("*.sqlplan")))
     return 0 if manifest.get("verified") else 1
 
 
