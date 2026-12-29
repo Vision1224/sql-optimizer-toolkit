@@ -1,0 +1,37 @@
+name: SQL Server execution plan check
+description: Analyze a .sqlplan file, or compare it with a baseline and fail on a regression.
+branding:
+  icon: database
+  color: blue
+inputs:
+  plan:
+    description: The .sqlplan file to check.
+    required: true
+  baseline:
+    description: Optional baseline plan. When set, the job fails if the plan regressed.
+    default: ""
+  fail-on:
+    description: "Lowest severity that fails an analysis: critical, high, medium, low, info or none."
+    default: high
+  sarif-file:
+    description: Write a SARIF report here for GitHub code scanning (analysis only).
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 -m pip install --quiet "$GITHUB_ACTION_PATH"
+    - shell: bash
+      env:
+        PLAN: ${{ inputs.plan }}
+        BASELINE: ${{ inputs.baseline }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        if [ -n "$BASELINE" ]; then
+          sqlopt compare --fail-on-regression -- "$BASELINE" "$PLAN"
+        elif [ -n "$SARIF_FILE" ]; then
+          sqlopt analyze --fail-on "$FAIL_ON" --format sarif --output "$SARIF_FILE" -- "$PLAN"
+        else
+          sqlopt analyze --fail-on "$FAIL_ON" -- "$PLAN"
+        fi

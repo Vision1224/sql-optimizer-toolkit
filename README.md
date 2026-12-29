@@ -4,6 +4,11 @@ Static SQL Server execution-plan analysis for support engineers and release revi
 
 `sqlopt` reads ShowPlan XML, explains cost hotspots, flags risky operators and warnings, proposes missing-index DDL, and compares a candidate plan with a baseline. It never connects to a database and never executes SQL.
 
+```bash
+pip install "git+https://github.com/Vision1224/sql-optimizer-toolkit@v0.1.0"
+sqlopt demo
+```
+
 **Version:** `0.1.0` · Python 3.11+ · no runtime dependencies.
 
 ## 60-second demo
@@ -93,6 +98,30 @@ Exit codes:
 | `2` | Command-line usage error. |
 | `3` | `--fail-on` severity threshold met. |
 | `4` | `--fail-on-regression` and the candidate regressed. |
+
+## In CI and before commits
+
+GitHub Actions (pin `@main` to a commit SHA). Give `baseline` to fail on a regression, or `sarif-file` to show findings in code scanning:
+
+```yaml
+- uses: actions/checkout@v4
+- uses: Vision1224/sql-optimizer-toolkit@main
+  with:
+    plan: plans/checkout.sqlplan
+    baseline: plans/checkout.baseline.sqlplan
+```
+
+[pre-commit](https://pre-commit.com/), in `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/Vision1224/sql-optimizer-toolkit
+    rev: <commit SHA>
+    hooks:
+      - id: sqlopt
+```
+
+`sqlopt analyze plan.sqlplan --format sarif` writes the same report as SARIF.
 
 ## Report formats
 

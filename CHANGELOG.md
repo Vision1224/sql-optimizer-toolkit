@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `analyze --format sarif`, a GitHub Action and a pre-commit hook.
+
 ## 0.1.0 — 2026-12-28
 
 - Refuse an `--output` that points at an input plan instead of overwriting the plan.

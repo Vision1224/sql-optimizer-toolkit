@@ -1,0 +1,34 @@
+import json
+from pathlib import Path
+
+from sql_optimizer_toolkit.cli import main
+from sql_optimizer_toolkit.hook import main as hook
+
+PLANS = Path(__file__).parent.parent / "sql_optimizer_toolkit" / "demo" / "plans"
+BASELINE = str(PLANS / "orders_baseline.sqlplan")
+
+
+def test_sarif_lists_every_finding(capsys):
+    assert main(["analyze", BASELINE, "--format", "json"]) == 0
+    findings = json.loads(capsys.readouterr().out)["findings"]
+    assert findings
+
+    assert main(["analyze", BASELINE, "--format", "sarif"]) == 0
+    run = json.loads(capsys.readouterr().out)["runs"][0]
+    assert [result["ruleId"] for result in run["results"]] == [f["code"] for f in findings]
+    rules = {rule["id"] for rule in run["tool"]["driver"]["rules"]}
+    for result in run["results"]:
+        assert result["ruleId"] in rules
+        assert result["level"] in {"error", "warning", "note"}
+        uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+        assert uri.endswith("orders_baseline.sqlplan")
+        assert not uri.startswith("/")
+
+
+def test_hook_checks_every_plan_and_keeps_the_worst_exit_code(capsys):
+    optimized = str(PLANS / "orders_optimized.sqlplan")
+
+    assert hook([]) == 0
+    assert hook(["--fail-on", "low", optimized, BASELINE]) == 3
+    assert hook([BASELINE, "missing.sqlplan", optimized]) == 3
+    capsys.readouterr()
