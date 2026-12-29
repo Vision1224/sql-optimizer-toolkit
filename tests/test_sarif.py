@@ -1,6 +1,9 @@
 import json
 import os
+import sys
 from pathlib import Path
+
+import pytest
 
 from sql_optimizer_toolkit.cli import main
 from sql_optimizer_toolkit.hook import main as hook
@@ -35,6 +38,7 @@ def test_hook_checks_every_plan_and_keeps_the_worst_exit_code(capsys):
     capsys.readouterr()
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="needs a byte filename")
 def test_sarif_encodes_a_file_name_that_is_not_utf8(tmp_path, capsys):
     plan = tmp_path / os.fsdecode(b"p\xff.sqlplan")
     plan.write_bytes(Path(BASELINE).read_bytes())
@@ -43,3 +47,18 @@ def test_sarif_encodes_a_file_name_that_is_not_utf8(tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)["runs"][0]["results"][0]
     uri = result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
     assert uri.endswith("p%FF.sqlplan")
+
+
+def test_each_result_names_what_it_found(capsys):
+    assert main(["analyze", BASELINE, "--format", "sarif"]) == 0
+    run = json.loads(capsys.readouterr().out)["runs"][0]
+    messages = " ".join(result["message"]["text"] for result in run["results"])
+    assert "OrderLines" in messages
+
+
+def test_hook_accepts_a_plan_name_starting_with_a_dash(tmp_path, monkeypatch, capsys):
+    (tmp_path / "-x.sqlplan").write_bytes(Path(BASELINE).read_bytes())
+    monkeypatch.chdir(tmp_path)
+
+    assert hook(["--fail-on", "low", "-x.sqlplan"]) == 3
+    capsys.readouterr()

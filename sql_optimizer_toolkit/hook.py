@@ -11,7 +11,10 @@ from .model import SEVERITIES
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sqlopt-hook")
     parser.add_argument("--fail-on", choices=SEVERITIES, default="high")
-    parser.add_argument("plans", nargs="*")
-    args = parser.parse_args(argv)
-    codes = [sqlopt(["analyze", "--fail-on", args.fail_on, "--", plan]) for plan in args.plans]
+    args, rest = parser.parse_known_args(argv)
+    # Filenames come from pre-commit and may start with "-".
+    unknown = [item for item in rest if not item.endswith(".sqlplan")]
+    if unknown:
+        parser.error("unrecognized arguments: " + " ".join(unknown))
+    codes = [sqlopt(["analyze", "--fail-on", args.fail_on, "--", plan]) for plan in rest]
     return max(codes, default=0)

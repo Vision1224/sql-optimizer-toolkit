@@ -24,8 +24,9 @@ def render_sarif(report: dict[str, Any], plan_path: str) -> str:
     results = []
     for finding in report["findings"]:
         code = finding["code"]
-        rules.setdefault(code, {"id": code, "shortDescription": {"text": finding["title"]}})
-        text = finding["detail"]
+        rules.setdefault(code, {"id": code, "shortDescription": {"text": code}})
+        # The title names the table or operator; the rule is shared between findings.
+        text = f"{finding['title']}: {finding['detail']}"
         if finding.get("recommendation"):
             text += f" {finding['recommendation']}"
         results.append(
