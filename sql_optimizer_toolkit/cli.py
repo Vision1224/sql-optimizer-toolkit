@@ -73,10 +73,13 @@ def _write(text: str, output: str, inputs: tuple[str, ...] = ()) -> None:
             if os.path.samefile(output, source):
                 raise ValueError(f"refusing to overwrite input plan: {source}")
     if output == "-":
-        sys.stdout.write(text)
+        # A file name that is not valid text is shown as an escape.
+        encoding = sys.stdout.encoding or "utf-8"
+        sys.stdout.write(text.encode(encoding, "backslashreplace").decode(encoding))
         sys.stdout.flush()
         return
-    Path(output).write_text(text, encoding="utf-8", newline="\n")
+    # Encode before opening, so a failure cannot leave an emptied file.
+    Path(output).write_bytes(text.encode("utf-8", "backslashreplace"))
 
 
 def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:

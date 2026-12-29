@@ -1,5 +1,6 @@
 """A report must never replace the plan it was built from."""
 
+import os
 from pathlib import Path
 
 import pytest
@@ -35,3 +36,15 @@ def test_demo_does_not_overwrite_its_bundled_plan(capsys):
         assert Path(PLAN).read_bytes() == before
     finally:
         Path(PLAN).write_bytes(before)
+
+
+@pytest.mark.parametrize("to_file", [True, False])
+def test_undecodable_plan_name(tmp_path, capfd, to_file):
+    plan = tmp_path / os.fsdecode(b"bad\xff.sqlplan")
+    plan.write_bytes(Path(PLAN).read_bytes())
+    report = tmp_path / "report.txt"
+    argv = ["analyze", str(plan)] + (["--output", str(report)] if to_file else [])
+
+    assert main(argv) == 0
+    text = report.read_text(encoding="utf-8") if to_file else capfd.readouterr().out
+    assert "bad" in text
