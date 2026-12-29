@@ -127,7 +127,8 @@ def run_demo(args: argparse.Namespace) -> int:
         limits_payload=_limits_payload(args),
         redact_literals=not args.show_literals,
     )
-    _write(text, args.output)
+    plans = Path(__file__).with_name("demo") / "plans"
+    _write(text, args.output, tuple(str(plan) for plan in plans.glob("*.sqlplan")))
     return 0 if manifest.get("verified") else 1
 
 

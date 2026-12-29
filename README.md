@@ -9,6 +9,8 @@ Static SQL Server execution-plan analysis for support engineers and release revi
 ## 60-second demo
 
 ```bash
+git clone https://github.com/Vision1224/sql-optimizer-toolkit.git
+cd sql-optimizer-toolkit
 python -m venv .venv
 . .venv/bin/activate
 pip install -e ".[test]"
@@ -116,6 +118,7 @@ Default ceilings: 20 MiB file, 200,000 XML elements, depth 256, 20,000 operators
 ## Install
 
 ```bash
+# from the cloned repository, inside a virtual environment
 pip install .
 sqlopt --version
 ```

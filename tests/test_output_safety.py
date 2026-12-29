@@ -26,3 +26,12 @@ def test_output_over_input_is_refused(tmp_path, capsys, command):
     assert main(argv + ["--output", str(plan)]) == 1
     assert "refusing to overwrite input" in capsys.readouterr().err
     assert plan.read_bytes() == original
+
+
+def test_demo_does_not_overwrite_its_bundled_plan(capsys):
+    before = Path(PLAN).read_bytes()
+    try:
+        assert main(["demo", "--output", PLAN]) == 1
+        assert Path(PLAN).read_bytes() == before
+    finally:
+        Path(PLAN).write_bytes(before)
