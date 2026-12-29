@@ -56,9 +56,11 @@ def test_each_result_names_what_it_found(capsys):
     assert "OrderLines" in messages
 
 
-def test_hook_accepts_a_plan_name_starting_with_a_dash(tmp_path, monkeypatch, capsys):
-    (tmp_path / "-x.sqlplan").write_bytes(Path(BASELINE).read_bytes())
+@pytest.mark.parametrize("name", ["-x.sqlplan", "-h.sqlplan", "-hx.sqlplan"])
+def test_hook_accepts_a_plan_name_starting_with_a_dash(name, tmp_path, monkeypatch, capsys):
+    (tmp_path / name).write_bytes(Path(BASELINE).read_bytes())
     monkeypatch.chdir(tmp_path)
 
-    assert hook(["--fail-on", "low", "-x.sqlplan"]) == 3
+    assert hook(["--fail-on", "low", name]) == 3
+    assert hook(["--fail-on", "low", "--", name]) == 3
     capsys.readouterr()
