@@ -38,7 +38,7 @@ runs:
         if [ -n "$BASELINE" ]; then
           sqlopt compare --fail-on-regression -- "$BASELINE" "$PLAN"
         elif [ -n "$SARIF_FILE" ]; then
-          sqlopt analyze --fail-on "$FAIL_ON" --format sarif --output "$SARIF_FILE" -- "$PLAN"
+          sqlopt analyze --fail-on "$FAIL_ON" --format sarif --output="$SARIF_FILE" -- "$PLAN"
         else
           sqlopt analyze --fail-on "$FAIL_ON" -- "$PLAN"
         fi
