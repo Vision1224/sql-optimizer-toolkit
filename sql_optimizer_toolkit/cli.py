@@ -14,6 +14,7 @@ from .model import SEVERITIES, SEVERITY_RANK
 from .parser import ParseLimits, parse_plan
 from .report import build_report, render
 from .rules import RuleConfig, analyze
+from .sarif import render_sarif
 from .xmlsafe import PlanError, XmlLimits
 
 
@@ -100,7 +101,11 @@ def _report_for(path: str, args: argparse.Namespace) -> dict[str, object]:
 
 def run_analyze(args: argparse.Namespace) -> int:
     report = _report_for(args.plan, args)
-    _write(render(report, args.format), args.output, (args.plan,))
+    if args.format == "sarif":
+        text = render_sarif(report, args.plan)
+    else:
+        text = render(report, args.format)
+    _write(text, args.output, (args.plan,))
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
         if any(SEVERITY_RANK[finding["severity"]] <= threshold for finding in report["findings"]):
@@ -135,8 +140,11 @@ def run_demo(args: argparse.Namespace) -> int:
     return 0 if manifest.get("verified") else 1
 
 
-def _add_analysis_args(parser: argparse.ArgumentParser, *, fail_on: bool) -> None:
-    parser.add_argument("--format", choices=("text", "json", "markdown"), default="text")
+def _add_analysis_args(
+    parser: argparse.ArgumentParser, *, fail_on: bool, sarif: bool = False
+) -> None:
+    formats = ("text", "json", "markdown", *(("sarif",) if sarif else ()))
+    parser.add_argument("--format", choices=formats, default="text")
     parser.add_argument("--output", default="-", help="write to PATH instead of stdout")
     parser.add_argument("--top", type=_positive_int, default=10, help="operators shown in reports")
     parser.add_argument("--max-file-bytes", type=_positive_int, default=20 * 1024 * 1024)
@@ -170,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     analyze_parser = subparsers.add_parser("analyze", help="analyze one .sqlplan file")
     analyze_parser.add_argument("plan", help="path to ShowPlan XML")
-    _add_analysis_args(analyze_parser, fail_on=True)
+    _add_analysis_args(analyze_parser, fail_on=True, sarif=True)
     analyze_parser.set_defaults(func=run_analyze)
 
     compare_parser = subparsers.add_parser("compare", help="compare a candidate plan with a baseline")

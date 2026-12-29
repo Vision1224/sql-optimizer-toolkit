@@ -29,6 +29,7 @@ test = ["pytest>=8", "ruff>=0.5", "hypothesis>=6"]
 
 [project.scripts]
 sqlopt = "sql_optimizer_toolkit.cli:main"
+sqlopt-hook = "sql_optimizer_toolkit.hook:main"
 
 [tool.setuptools.packages.find]
 include = ["sql_optimizer_toolkit*"]
