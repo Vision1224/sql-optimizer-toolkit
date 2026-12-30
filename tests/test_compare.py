@@ -151,21 +151,3 @@ def test_cli_compares_a_plan_with_statements_that_never_have_a_cost(
     mixed = tmp_path / "mixed.sqlplan"
     mixed.write_text(text[:end] + extra + text[end:], encoding="utf-8")
     assert main(["compare", "--fail-on-regression", str(mixed), str(mixed)]) == 0
-
-
-def test_cli_compares_a_lone_plan_costed_on_its_operators_only(tmp_path, baseline_path):
-    text = baseline_path.read_text(encoding="utf-8")
-    plan = tmp_path / "operators_only.sqlplan"
-    plan.write_text(re.sub(r' StatementSubTreeCost="[^"]*"', "", text), encoding="utf-8")
-    assert main(["compare", "--fail-on-regression", str(plan), str(plan)]) == 0
-
-
-def test_cli_does_not_leave_operator_costs_out_of_the_total(tmp_path, capsys, baseline_path):
-    text = baseline_path.read_text(encoding="utf-8")
-    start = text.index("<StmtSimple")
-    end = text.index("</StmtSimple>") + len("</StmtSimple>")
-    operators_only = re.sub(r' StatementSubTreeCost="[^"]*"', "", text[start:end])
-    mixed = tmp_path / "mixed.sqlplan"
-    mixed.write_text(text[:end] + operators_only + text[end:], encoding="utf-8")
-    assert main(["compare", str(baseline_path), str(mixed)]) == 1
-    assert "the candidate plan" in capsys.readouterr().err

@@ -134,16 +134,10 @@ def _require_cost(report: dict[str, Any], side: str) -> None:
             f"cannot compare: the {side} plan was cut off by a --max-statements "
             "or --max-operators limit"
         )
-    needing = [item for item in report["statements"] if _needs_cost(item)]
-    uncosted = any(not item["estimated_cost"] > 0 for item in needing)
-    # A lone conditional statement may carry costs on its operators only; the total
-    # then comes from them. Beside a costed statement they would be left out of it.
-    from_operators = (
-        len(needing) == 1
-        and needing[0]["operator_count"]
-        and not any(item["estimated_cost"] > 0 for item in report["statements"])
+    uncosted = any(
+        _needs_cost(item) and not item["estimated_cost"] > 0 for item in report["statements"]
     )
-    if (uncosted and not from_operators) or not report["plan"]["total_estimated_cost"] > 0:
+    if uncosted or not report["plan"]["total_estimated_cost"] > 0:
         raise ValueError(
             f"cannot compare: the {side} plan has a statement or total with no estimated cost"
         )
