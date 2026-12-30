@@ -156,7 +156,7 @@ indexes, filtered predicates, and included-column width first.
 ```json
 {
   "schema": "sqlopt.report/v1",
-  "tool": {"name": "sql-optimizer-toolkit", "version": "0.1.0"},
+  "tool": {"name": "sql-optimizer-toolkit", "version": "0.1.1"},
   "plan": {
     "source": "plan.sqlplan",
     "statement_count": 1,

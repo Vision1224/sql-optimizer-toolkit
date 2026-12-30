@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (not yet released)
 
+A patch number, but it is more than bug fixes: it adds SARIF output, a GitHub Action and a
+pre-commit hook, and `compare` now refuses some plans that 0.1.0 accepted.
+
+- Packaging: PyPI metadata (SPDX license expression, project links, absolute README link)
+  and a manually run publish workflow. Building from source now needs setuptools 77.0.3 or newer.
 - The GitHub Action pauses workflow commands while it prints, so text inside a plan file
   cannot run workflow commands such as fake errors. Its Python calls no longer load modules
   from the checked-out repository.

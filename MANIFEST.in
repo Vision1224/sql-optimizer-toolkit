@@ -1,5 +1,6 @@
-include README.md CHANGELOG.md LICENSE
+include README.md CHANGELOG.md LICENSE action.yml .pre-commit-hooks.yaml
 recursive-include docs *.md
+exclude docs/acceptance-evidence.md
 recursive-include scripts *.sh
 recursive-include tests *.py
 recursive-include tests/fixtures/public_plans *.sqlplan *.md LICENSE-*.txt

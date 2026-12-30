@@ -20,17 +20,11 @@ def _build_backend_prerequisite_error() -> str | None:
     try:
         version = importlib.metadata.version("setuptools")
     except importlib.metadata.PackageNotFoundError:
-        return "setuptools>=68 is missing"
+        return "setuptools>=77.0.3 is missing"
     numbers = tuple(int(part) for part in re.match(r"\d+(?:\.\d+)*", version).group().split("."))
-    if numbers >= (70, 1):
+    if numbers >= (77, 0, 3):
         return None
-    if numbers >= (68,):
-        try:
-            importlib.metadata.version("wheel")
-        except importlib.metadata.PackageNotFoundError:
-            return "wheel is missing (required with setuptools>=68,<70.1)"
-        return None
-    return f"setuptools>=68 is required; found setuptools {version}"
+    return f"setuptools>=77.0.3 is required; found setuptools {version}"
 
 
 def _run(command: list[str], *, cwd: Path, env=None) -> subprocess.CompletedProcess[str]:
@@ -149,7 +143,7 @@ def test_installed_version(installed_sqlopt, tmp_path):
     script, env, _, outside_cwd = installed_sqlopt
     result = _run([str(script), "--version"], cwd=outside_cwd, env=env)
     assert result.returncode == 0
-    assert result.stdout.strip() == "sqlopt 0.1.0"
+    assert result.stdout.strip() == "sqlopt 0.1.1"
 
 
 def test_installed_demo_uses_package_data(installed_sqlopt, tmp_path):

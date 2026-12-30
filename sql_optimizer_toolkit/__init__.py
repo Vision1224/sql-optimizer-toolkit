@@ -5,4 +5,4 @@ missing-index DDL, and compares a candidate plan with a baseline. It never
 connects to a database or executes SQL.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"

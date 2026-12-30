@@ -4,11 +4,11 @@
 
 This walkthrough analyzes two synthetic plans and compares them. It is static estimate analysis: no SQL is executed and no database is contacted.
 
-# SQL Optimizer Toolkit 0.1.0 synthetic demo
+# SQL Optimizer Toolkit 0.1.1 synthetic demo
 
 ## Baseline plan
 
-### SQL Optimizer Toolkit 0.1.0 report
+### SQL Optimizer Toolkit 0.1.1 report
 
 | Metric | Value |
 | --- | --- |
@@ -82,7 +82,7 @@ Limits: `{"max_depth": 256, "max_elements": 200000, "max_file_bytes": 20971520, 
 
 ## Candidate plan
 
-### SQL Optimizer Toolkit 0.1.0 report
+### SQL Optimizer Toolkit 0.1.1 report
 
 | Metric | Value |
 | --- | --- |

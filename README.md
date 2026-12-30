@@ -9,7 +9,7 @@ pip install "git+https://github.com/Vision1224/sql-optimizer-toolkit"
 sqlopt demo
 ```
 
-**Version:** `0.1.0` · Python 3.11+ · no runtime dependencies.
+**Version:** `0.1.1` · Python 3.11+ · no runtime dependencies.
 
 ## 60-second demo
 
@@ -177,7 +177,7 @@ pip install -e ".[test]"
 python -m pytest
 ```
 
-The installed-CLI tests build the package into a temporary virtual environment and exercise the `sqlopt` console script from an unrelated working directory. If the environment has no build tooling (`setuptools>=68`, which new virtual environments on Python 3.12+ do not include), those tests skip rather than testing the source tree by accident. Property-based tests use Hypothesis to generate valid ShowPlan documents, SQL fragments, and comparison inputs, then assert exact parsed fields, counts, and rendered values.
+The installed-CLI tests build the package into a temporary virtual environment and exercise the `sqlopt` console script from an unrelated working directory. If the environment has no build tooling (`setuptools>=77.0.3`, which new virtual environments on Python 3.12+ do not include), those tests skip rather than testing the source tree by accident. Property-based tests use Hypothesis to generate valid ShowPlan documents, SQL fragments, and comparison inputs, then assert exact parsed fields, counts, and rendered values.
 
 ## Project layout
 
@@ -210,4 +210,4 @@ docs/              rule catalog, demo walkthrough, EES evidence
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Vision1224/sql-optimizer-toolkit/blob/main/LICENSE).

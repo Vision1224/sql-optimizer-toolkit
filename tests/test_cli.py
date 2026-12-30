@@ -22,7 +22,7 @@ def run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[
 def test_version():
     result = run_cli("--version")
     assert result.returncode == 0
-    assert result.stdout.strip() == "sqlopt 0.1.0"
+    assert result.stdout.strip() == "sqlopt 0.1.1"
 
 
 def test_analyze_json(baseline_path):
