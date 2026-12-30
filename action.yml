@@ -23,7 +23,7 @@ runs:
       with:
         python-version: "3.13"
     - shell: bash
-      run: python3 -m pip install --quiet "$GITHUB_ACTION_PATH"
+      run: python3 -I -m pip install --quiet "$GITHUB_ACTION_PATH"
     - shell: bash
       env:
         PLAN: ${{ inputs.plan }}
@@ -35,6 +35,12 @@ runs:
           echo "sarif-file cannot be used with baseline" >&2
           exit 2
         fi
+        # Plan files are untrusted and their text is printed, so pause workflow
+        # commands ("::" and "##[") until the report is out.
+        token=$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')
+        exec 2>&1
+        echo "::stop-commands::$token"
+        trap 'echo "::$token::"' EXIT
         if [ -n "$BASELINE" ]; then
           sqlopt compare --fail-on-regression -- "$BASELINE" "$PLAN"
         elif [ -n "$SARIF_FILE" ]; then
