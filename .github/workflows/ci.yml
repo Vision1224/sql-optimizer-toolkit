@@ -61,3 +61,36 @@ jobs:
         run: |
           python -m sql_optimizer_toolkit demo --format json > /tmp/sqlopt-demo.json
           python -c "import json; m=json.load(open('/tmp/sqlopt-demo.json')); assert m['verified'] and m['deterministic']; print('demo verified:', m['report_sha256'][:16])"
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write a plan that tries to send log commands
+        run: |
+          sed 's/StatementText="[^"]*"/StatementText="SELECT 1 ##[error]forged-by-plan ##[warning]forged-by-plan"/' \
+            sql_optimizer_toolkit/demo/plans/orders_baseline.sqlplan > "$RUNNER_TEMP/hostile.sqlplan"
+          grep -q forged-by-plan "$RUNNER_TEMP/hostile.sqlplan"
+
+      - name: Run the action on it
+        uses: ./
+        with:
+          plan: ${{ runner.temp }}/hostile.sqlplan
+          fail-on: none
+
+      - name: Run the action against a baseline
+        uses: ./
+        with:
+          plan: sql_optimizer_toolkit/demo/plans/orders_optimized.sqlplan
+          baseline: sql_optimizer_toolkit/demo/plans/orders_baseline.sqlplan
+
+      - name: Show that log commands work again
+        run: echo "::notice::commands-resumed"
+
+      - name: Control, the same plan without the action
+        run: sqlopt analyze --fail-on none -- "$RUNNER_TEMP/hostile.sqlplan"
