@@ -91,6 +91,3 @@ jobs:
 
       - name: Show that log commands work again
         run: echo "::notice::commands-resumed"
-
-      - name: Control, the same plan without the action
-        run: sqlopt analyze --fail-on none -- "$RUNNER_TEMP/hostile.sqlplan"
