@@ -2,4 +2,4 @@
   name: Check SQL Server execution plans
   entry: sqlopt-hook
   language: python
-  files: \.sqlplan$
+  files: (?i)\.sqlplan$

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The pre-commit hook now checks `.SQLPLAN` and other capitalisations. Before, such plans
+  were skipped and the commit passed.
 - Text and Markdown reports and error messages keep file names and plan content on one line
   and show control characters as escapes. JSON and SARIF are unchanged.
 - `compare` refuses a plan with no estimated cost (exit 1). Before, such a candidate was
