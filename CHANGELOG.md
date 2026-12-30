@@ -3,7 +3,8 @@
 ## Unreleased
 
 - The GitHub Action pauses workflow commands while it prints, so text inside a plan file
-  cannot forge annotations or change how the job log behaves.
+  cannot run workflow commands such as fake errors. Its Python calls no longer load modules
+  from the checked-out repository.
 - The pre-commit hook now checks `.SQLPLAN` and other capitalisations. Before, such plans
   were skipped and the commit passed.
 - Text and Markdown reports and error messages keep file names and plan content on one line

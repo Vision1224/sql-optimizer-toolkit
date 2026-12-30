@@ -23,7 +23,7 @@ runs:
       with:
         python-version: "3.13"
     - shell: bash
-      run: python3 -m pip install --quiet "$GITHUB_ACTION_PATH"
+      run: python3 -I -m pip install --quiet "$GITHUB_ACTION_PATH"
     - shell: bash
       env:
         PLAN: ${{ inputs.plan }}
@@ -37,7 +37,7 @@ runs:
         fi
         # Plan files are untrusted and their text is printed, so pause workflow
         # commands ("::" and "##[") until the report is out.
-        token=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        token=$(python3 -I -c 'import secrets; print(secrets.token_hex(16))')
         exec 2>&1
         echo "::stop-commands::$token"
         trap 'echo "::$token::"' EXIT
