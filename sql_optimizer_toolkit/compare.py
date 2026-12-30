@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import Any
 
 from .model import Comparison
-from .util import format_float
+from .util import format_float, printable
 
 _METRIC_LABELS = {
     "total_estimated_cost": "Estimated cost",
@@ -173,6 +174,11 @@ def render_comparison_markdown(comparison: Comparison) -> str:
 def render_comparison(comparison: Comparison, output_format: str) -> str:
     if output_format == "json":
         return comparison_json(comparison)
+    comparison = replace(
+        comparison,
+        baseline=printable(comparison.baseline),
+        candidate=printable(comparison.candidate),
+    )
     if output_format == "markdown":
         return render_comparison_markdown(comparison)
     if output_format == "text":

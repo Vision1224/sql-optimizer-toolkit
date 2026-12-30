@@ -16,6 +16,7 @@ from .parser import ParseLimits, parse_plan
 from .report import build_report, render
 from .rules import RuleConfig, analyze
 from .sarif import render_sarif
+from .util import printable
 from .xmlsafe import PlanError, XmlLimits
 
 
@@ -24,6 +25,13 @@ def _positive_int(value: str) -> int:
     if not 0 < number < float("inf"):
         raise argparse.ArgumentTypeError("must be positive")
     return number
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse echoes unknown arguments, which may be hostile file names."""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        super().error(printable(message))
 
 
 def _positive_float(value: str) -> float:
@@ -201,7 +209,7 @@ def _add_analysis_args(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="sqlopt",
         description="Static SQL Server execution-plan analysis. No SQL is executed.",
     )
@@ -235,8 +243,8 @@ def main(argv: list[str] | None = None) -> int:
     except BrokenPipeError:
         return 0
     except PlanError as exc:
-        print(f"sqlopt: {exc.code}: {exc.detail}", file=sys.stderr)
+        print(f"sqlopt: {exc.code}: {printable(exc.detail)}", file=sys.stderr)
         return 1
     except (ValueError, OSError) as exc:
-        print(f"sqlopt: {exc}", file=sys.stderr)
+        print(f"sqlopt: {printable(str(exc))}", file=sys.stderr)
         return 1

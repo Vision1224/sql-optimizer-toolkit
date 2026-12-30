@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Text and Markdown reports and error messages keep file names and plan content on one line
+  and show control characters as escapes. JSON and SARIF are unchanged.
 - `compare` refuses a plan with no estimated cost (exit 1). Before, such a candidate was
   reported as improved by 100% and passed `--fail-on-regression`. It also refuses a plan
   cut off by `--max-statements` or `--max-operators`, and a non-finite `--threshold`.

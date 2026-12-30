@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import argparse
 import sys
 
+from .cli import _Parser
 from .cli import main as sqlopt
 from .model import SEVERITIES
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="sqlopt-hook")
+    parser = _Parser(prog="sqlopt-hook")
     parser.add_argument("--fail-on", choices=SEVERITIES, default="high")
     argv = sys.argv[1:] if argv is None else argv
     # Filenames come from pre-commit and may start with "-" or "-h",

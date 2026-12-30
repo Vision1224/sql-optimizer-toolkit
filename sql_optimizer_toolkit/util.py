@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
+from typing import Any
 
 TRUNCATION_MARKER = "…[truncated]"
 REDACTION_MARKER = "[redacted]"
@@ -256,3 +258,33 @@ def quote_ident(value: str) -> str:
 
 def format_float(value: float | None, digits: int = 6) -> str:
     return "-" if value is None else f"{value:.{digits}f}"
+
+
+# Line breaks become a space; other controls, surrogates and reordering marks are escaped.
+_BREAKS = re.compile("[\t\n\v\f\r\x1c-\x1e\x85\u2028\u2029]+")
+_BIDI_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
+
+
+def printable(text: str) -> str:
+    """One safe line: file names and plan content are untrusted."""
+
+    return "".join(
+        char.encode("unicode_escape").decode("ascii")
+        if unicodedata.category(char) in {"Cc", "Cs"} or char in _BIDI_CONTROLS
+        else char
+        for char in _BREAKS.sub(" ", text)
+    )
+
+
+def printable_values(value: Any) -> Any:
+    """``value`` with every string in it made printable."""
+
+    if isinstance(value, str):
+        return printable(value)
+    if isinstance(value, dict):
+        return {key: printable_values(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [printable_values(item) for item in value]
+    return value

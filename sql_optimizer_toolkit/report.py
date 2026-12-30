@@ -12,7 +12,7 @@ from .model import (
     AnalysisResult,
     ParsedPlan,
 )
-from .util import format_float
+from .util import format_float, printable_values
 
 _TOOL_NAME = "sql-optimizer-toolkit"
 
@@ -263,7 +263,7 @@ def render(report: dict[str, Any], output_format: str) -> str:
     if output_format == "json":
         return report_json(report)
     if output_format == "markdown":
-        return render_markdown(report)
+        return render_markdown(printable_values(report))
     if output_format == "text":
-        return render_text(report)
+        return render_text(printable_values(report))
     raise ValueError(f"unsupported output format: {output_format!r}")
