@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `compare` refuses a plan with no estimated cost (exit 1). Before, such a candidate was
+  reported as improved by 100% and passed `--fail-on-regression`.
 - `analyze --format sarif`, a GitHub Action and a pre-commit hook.
 
 ## 0.1.0 — 2026-12-28

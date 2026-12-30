@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .compare import compare_reports, render_comparison
@@ -113,9 +114,23 @@ def run_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def _require_cost(report: dict[str, Any], side: str) -> None:
+    """Refuse a plan whose cost is missing: it would read as a 100% improvement."""
+
+    uncosted = any(
+        item["operator_count"] and not item["estimated_cost"] > 0 for item in report["statements"]
+    )
+    if uncosted or not report["plan"]["total_estimated_cost"] > 0:
+        raise ValueError(
+            f"cannot compare: the {side} plan has a statement or total with no estimated cost"
+        )
+
+
 def run_compare(args: argparse.Namespace) -> int:
     baseline = _report_for(args.baseline, args)
     candidate = _report_for(args.candidate, args)
+    _require_cost(baseline, "baseline")
+    _require_cost(candidate, "candidate")
     comparison = compare_reports(baseline, candidate, threshold_pct=args.threshold)
     _write(
         render_comparison(comparison, args.format), args.output, (args.baseline, args.candidate)

@@ -80,7 +80,7 @@ sqlopt analyze plan.sqlplan --show-literals
 # Gate a CI job on severity
 sqlopt analyze plan.sqlplan --fail-on high      # exit 3 when a high/critical finding exists
 
-# Compare a candidate with a baseline
+# Compare a candidate with a baseline (both need estimated costs, else exit 1)
 sqlopt compare before.sqlplan after.sqlplan
 sqlopt compare before.sqlplan after.sqlplan --fail-on-regression   # exit 4 on regression
 

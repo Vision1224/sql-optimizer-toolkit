@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from sql_optimizer_toolkit import __version__
+from sql_optimizer_toolkit.cli import main
 from sql_optimizer_toolkit.compare import (
     compare_reports,
     render_comparison,
@@ -65,3 +67,41 @@ def test_unknown_format_is_rejected(baseline_path):
     comparison = compare_reports(_report(baseline_path), _report(baseline_path))
     with pytest.raises(ValueError):
         render_comparison(comparison, "html")
+
+
+def _without_costs(source, target):
+    text = source.read_text(encoding="utf-8")
+    target.write_text(
+        re.sub(r' (StatementSubTreeCost|EstimatedTotalSubtreeCost)="[^"]*"', "", text),
+        encoding="utf-8",
+    )
+    return target
+
+
+@pytest.mark.parametrize("uncosted_side", ["baseline", "candidate"])
+def test_cli_does_not_compare_a_plan_without_a_cost(
+    tmp_path, capsys, baseline_path, uncosted_side
+):
+    # Before, an uncosted candidate read as "improved -100%" and passed the gate.
+    paths = {"baseline": baseline_path, "candidate": baseline_path}
+    paths[uncosted_side] = _without_costs(baseline_path, tmp_path / "uncosted.sqlplan")
+    code = main(
+        ["compare", "--fail-on-regression", str(paths["baseline"]), str(paths["candidate"])]
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert f"the {uncosted_side} plan" in captured.err
+    assert captured.out == ""
+
+
+def test_cli_does_not_compare_when_one_statement_has_no_cost(tmp_path, capsys, baseline_path):
+    text = baseline_path.read_text(encoding="utf-8")
+    start = text.index("<StmtSimple")
+    end = text.index("</StmtSimple>") + len("</StmtSimple>")
+    uncosted = re.sub(
+        r' (StatementSubTreeCost|EstimatedTotalSubtreeCost)="[^"]*"', "", text[start:end]
+    )
+    mixed = tmp_path / "mixed.sqlplan"
+    mixed.write_text(text[:end] + uncosted + text[end:], encoding="utf-8")
+    assert main(["compare", str(baseline_path), str(mixed)]) == 1
+    assert "the candidate plan" in capsys.readouterr().err
