@@ -118,6 +118,14 @@ def run_analyze(args: argparse.Namespace) -> int:
 _COSTED_STATEMENTS = {"SELECT", "INSERT", "UPDATE", "DELETE", "MERGE"}
 
 
+def _needs_cost(item: dict[str, Any]) -> bool:
+    kind = item["statement_type"] or ""
+    if item["operator_count"]:
+        return True
+    # "SELECT WITHOUT QUERY" (SELECT 1, SELECT @x) never has a plan or a cost.
+    return kind != "SELECT WITHOUT QUERY" and kind.split(" ")[0] in _COSTED_STATEMENTS
+
+
 def _require_cost(report: dict[str, Any], side: str) -> None:
     """Refuse a plan that was not fully read or costed: comparing it could pass anything."""
 
@@ -127,9 +135,7 @@ def _require_cost(report: dict[str, Any], side: str) -> None:
             "or --max-operators limit"
         )
     uncosted = any(
-        (item["operator_count"] or item["statement_type"].split(" ")[0] in _COSTED_STATEMENTS)
-        and not item["estimated_cost"] > 0
-        for item in report["statements"]
+        _needs_cost(item) and not item["estimated_cost"] > 0 for item in report["statements"]
     )
     if uncosted or not report["plan"]["total_estimated_cost"] > 0:
         raise ValueError(

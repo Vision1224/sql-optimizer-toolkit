@@ -134,3 +134,20 @@ def test_cli_rejects_a_threshold_that_never_fails(baseline_path, candidate_path,
     with pytest.raises(SystemExit) as stopped:
         main(["compare", "--threshold", threshold, str(candidate_path), str(baseline_path)])
     assert stopped.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        '<StmtSimple StatementType="SELECT WITHOUT QUERY" StatementText="SELECT @x"/>',
+        '<StmtSimple StatementText="SET NOCOUNT ON"/>',
+    ],
+)
+def test_cli_compares_a_plan_with_statements_that_never_have_a_cost(
+    tmp_path, baseline_path, extra
+):
+    text = baseline_path.read_text(encoding="utf-8")
+    end = text.index("</StmtSimple>") + len("</StmtSimple>")
+    mixed = tmp_path / "mixed.sqlplan"
+    mixed.write_text(text[:end] + extra + text[end:], encoding="utf-8")
+    assert main(["compare", "--fail-on-regression", str(mixed), str(mixed)]) == 0
