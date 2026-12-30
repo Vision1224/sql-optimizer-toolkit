@@ -35,6 +35,12 @@ runs:
           echo "sarif-file cannot be used with baseline" >&2
           exit 2
         fi
+        # Plan files are untrusted and their text is printed, so pause workflow
+        # commands ("::" and "##[") until the report is out.
+        token=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        exec 2>&1
+        echo "::stop-commands::$token"
+        trap 'echo "::$token::"' EXIT
         if [ -n "$BASELINE" ]; then
           sqlopt compare --fail-on-regression -- "$BASELINE" "$PLAN"
         elif [ -n "$SARIF_FILE" ]; then
