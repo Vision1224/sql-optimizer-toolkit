@@ -21,14 +21,14 @@ from .xmlsafe import PlanError, XmlLimits
 
 def _positive_int(value: str) -> int:
     number = int(value)
-    if number <= 0:
+    if not 0 < number < float("inf"):
         raise argparse.ArgumentTypeError("must be positive")
     return number
 
 
 def _positive_float(value: str) -> float:
     number = float(value)
-    if number <= 0:
+    if not 0 < number < float("inf"):
         raise argparse.ArgumentTypeError("must be positive")
     return number
 
@@ -114,11 +114,22 @@ def run_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
-def _require_cost(report: dict[str, Any], side: str) -> None:
-    """Refuse a plan whose cost is missing: it would read as a 100% improvement."""
+# Statements that always carry a cost when they were compiled, plan or not.
+_COSTED_STATEMENTS = {"SELECT", "INSERT", "UPDATE", "DELETE", "MERGE"}
 
+
+def _require_cost(report: dict[str, Any], side: str) -> None:
+    """Refuse a plan that was not fully read or costed: comparing it could pass anything."""
+
+    if report["plan"]["truncated"]:
+        raise ValueError(
+            f"cannot compare: the {side} plan was cut off by a --max-statements "
+            "or --max-operators limit"
+        )
     uncosted = any(
-        item["operator_count"] and not item["estimated_cost"] > 0 for item in report["statements"]
+        (item["operator_count"] or item["statement_type"].split(" ")[0] in _COSTED_STATEMENTS)
+        and not item["estimated_cost"] > 0
+        for item in report["statements"]
     )
     if uncosted or not report["plan"]["total_estimated_cost"] > 0:
         raise ValueError(

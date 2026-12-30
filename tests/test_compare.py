@@ -105,3 +105,32 @@ def test_cli_does_not_compare_when_one_statement_has_no_cost(tmp_path, capsys, b
     mixed.write_text(text[:end] + uncosted + text[end:], encoding="utf-8")
     assert main(["compare", str(baseline_path), str(mixed)]) == 1
     assert "the candidate plan" in capsys.readouterr().err
+
+
+def test_cli_does_not_compare_an_uncompiled_query(tmp_path, capsys, baseline_path):
+    text = baseline_path.read_text(encoding="utf-8")
+    end = text.index("</StmtSimple>") + len("</StmtSimple>")
+    uncompiled = '<StmtSimple StatementType="SELECT" StatementText="SELECT * FROM #t"/>'
+    mixed = tmp_path / "mixed.sqlplan"
+    mixed.write_text(text[:end] + uncompiled + text[end:], encoding="utf-8")
+    assert main(["compare", str(baseline_path), str(mixed)]) == 1
+    assert "the candidate plan" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("limit", ["--max-statements", "--max-operators"])
+def test_cli_does_not_compare_a_cut_off_plan(tmp_path, capsys, baseline_path, limit):
+    text = baseline_path.read_text(encoding="utf-8")
+    start = text.index("<StmtSimple")
+    end = text.index("</StmtSimple>") + len("</StmtSimple>")
+    double = tmp_path / "double.sqlplan"
+    double.write_text(text[:end] + text[start:end] + text[end:], encoding="utf-8")
+    code = main(["compare", limit, "1", str(baseline_path), str(double)])
+    assert code == 1
+    assert "cut off" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("threshold", ["nan", "inf"])
+def test_cli_rejects_a_threshold_that_never_fails(baseline_path, candidate_path, threshold):
+    with pytest.raises(SystemExit) as stopped:
+        main(["compare", "--threshold", threshold, str(candidate_path), str(baseline_path)])
+    assert stopped.value.code == 2
