@@ -6,6 +6,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from . import __version__
 from .compare import compare_reports, render_comparison
@@ -20,14 +21,14 @@ from .xmlsafe import PlanError, XmlLimits
 
 def _positive_int(value: str) -> int:
     number = int(value)
-    if number <= 0:
+    if not 0 < number < float("inf"):
         raise argparse.ArgumentTypeError("must be positive")
     return number
 
 
 def _positive_float(value: str) -> float:
     number = float(value)
-    if number <= 0:
+    if not 0 < number < float("inf"):
         raise argparse.ArgumentTypeError("must be positive")
     return number
 
@@ -113,9 +114,40 @@ def run_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+# Statements that always carry a cost when they were compiled, plan or not.
+_COSTED_STATEMENTS = {"SELECT", "INSERT", "UPDATE", "DELETE", "MERGE"}
+
+
+def _needs_cost(item: dict[str, Any]) -> bool:
+    kind = item["statement_type"] or ""
+    if item["operator_count"]:
+        return True
+    # "SELECT WITHOUT QUERY" (SELECT 1, SELECT @x) never has a plan or a cost.
+    return kind != "SELECT WITHOUT QUERY" and kind.split(" ")[0] in _COSTED_STATEMENTS
+
+
+def _require_cost(report: dict[str, Any], side: str) -> None:
+    """Refuse a plan that was not fully read or costed: comparing it could pass anything."""
+
+    if report["plan"]["truncated"]:
+        raise ValueError(
+            f"cannot compare: the {side} plan was cut off by a --max-statements "
+            "or --max-operators limit"
+        )
+    uncosted = any(
+        _needs_cost(item) and not item["estimated_cost"] > 0 for item in report["statements"]
+    )
+    if uncosted or not report["plan"]["total_estimated_cost"] > 0:
+        raise ValueError(
+            f"cannot compare: the {side} plan has a statement or total with no estimated cost"
+        )
+
+
 def run_compare(args: argparse.Namespace) -> int:
     baseline = _report_for(args.baseline, args)
     candidate = _report_for(args.candidate, args)
+    _require_cost(baseline, "baseline")
+    _require_cost(candidate, "candidate")
     comparison = compare_reports(baseline, candidate, threshold_pct=args.threshold)
     _write(
         render_comparison(comparison, args.format), args.output, (args.baseline, args.candidate)

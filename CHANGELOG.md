@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `compare` refuses a plan with no estimated cost (exit 1). Before, such a candidate was
+  reported as improved by 100% and passed `--fail-on-regression`. It also refuses a plan
+  cut off by `--max-statements` or `--max-operators`, and a non-finite `--threshold`.
 - `analyze --format sarif`, a GitHub Action and a pre-commit hook.
 
 ## 0.1.0 — 2026-12-28
